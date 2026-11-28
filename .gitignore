@@ -1,0 +1,28 @@
+# --- Unreal build / cache output -------------------------------------------------
+Binaries/
+Intermediate/
+DerivedDataCache/
+Saved/
+.vs/
+*.sln
+*.slnx
+*.uproject.bak
+*.VC.db
+*.opensdf
+*.sdf
+*.suo
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+__pycache__/
+*.pyc
+
+# --- Project content -------------------------------------------------------------
+# The test environments are third-party (Fab / Marketplace); their licences don't allow redistribution.
+# Bring your own environment to reproduce the results (see README). The plugin's own assets live under
+# Plugins/CoDevKit/Content and ARE versioned (hence the leading slash: only the project's own Content folder).
+/Content/
+
+# --- Working notes (kept locally, not part of the published repo) ---------------
+CLAUDE.md
+PROGRESS.md
+Docs/DevLog.md

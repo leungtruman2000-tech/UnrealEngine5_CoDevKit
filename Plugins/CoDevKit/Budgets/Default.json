@@ -1,0 +1,93 @@
+{
+	"schema": 1,
+	"name": "CoDevKit default budget",
+	"description": "Conservative defaults for a current-gen open-world environment. Copy rules you want to change into <Project>/Config/CoDevKit/Budget.json — that file is merged over this one.",
+
+	"scope": {
+		"content_roots": ["/Game"],
+		"exclude_paths": ["/Game/Developers", "/Game/Collections"],
+		"ignore_actor_tag": "CoDevKit:Ignore"
+	},
+
+	"frame_targets": {
+		"Epic": { "platform": "High-end PC", "fps": 60, "render_ms": 5.0, "game_ms": 1.5, "gpu_ms": 7.0 },
+		"High": { "platform": "PS5 / Xbox Series X (performance)", "fps": 60, "render_ms": 5.0, "game_ms": 1.5, "gpu_ms": 8.0 },
+		"Low": { "platform": "Switch 2 / Series S", "fps": 30, "render_ms": 8.0, "game_ms": 3.0, "gpu_ms": 14.0 }
+	},
+
+	"fix": {
+		"instancing": { "cell_size": 5000, "folder": "CoDevKit/Instanced" },
+		"texture_max_size": {
+			"mode": "fit_budget", "headroom": 0.1,
+			"priority": ["*Roughness*", "*Metal*", "*Specular*", "*AO*", "*Mask*", "*Normal*", "*"],
+			"keep_patterns": [],
+			"why": "fit_budget caps oversized textures only until estimated memory is under textures.memory_total minus headroom, least-visible channels first (masks, then normals, then colour); 'all' caps every oversized texture. keep_patterns are hero textures that must stay above the cap."
+		}
+	},
+
+	"rules": {
+		"level.repeated_mesh_actors": {
+			"enabled": true, "severity": "error", "min_copies": 50,
+			"why": "Each StaticMeshActor is its own actor + primitive: render-thread scene management, GC, streaming and editor cost. Repeated meshes should be instanced (ISM/HISM or Packed Level Actors)."
+		},
+		"level.empty_actors": {
+			"enabled": true, "severity": "warning",
+			"why": "Actors with no rendering/gameplay components and no attached children are pure overhead (import leftovers, old grouping pivots)."
+		},
+		"level.grouping_actors": {
+			"enabled": true, "severity": "info",
+			"why": "Passive actors used only as parents (imported hierarchies). Harmless alone, but they add actor overhead and usually become empty once their children are instanced."
+		},
+		"level.primitive_count": {
+			"enabled": true, "severity": "error", "max": 10000,
+			"why": "Primitive components per loaded level/cell. Drives render-thread visibility and scene-update cost."
+		},
+		"level.actor_count": {
+			"enabled": true, "severity": "warning", "max": 20000,
+			"why": "Actors per loaded level/cell. Drives load time, GC and game-thread cost."
+		},
+
+		"meshes.nanite_programmable_raster": {
+			"enabled": true, "severity": "warning",
+			"why": "Nanite meshes whose materials use World Position Offset, Pixel Depth Offset, displacement or masking go through Nanite's slower programmable rasteriser and lose some caching. Make sure each one is intentional."
+		},
+		"meshes.nanite_unsupported_material": {
+			"enabled": true, "severity": "error",
+			"why": "Nanite only supports opaque and masked materials. Translucent materials on a Nanite mesh don't render as authored."
+		},
+		"meshes.non_nanite_high_poly": {
+			"enabled": true, "severity": "warning", "max_triangles": 50000,
+			"why": "Dense opaque meshes without Nanite or LODs are expensive at distance."
+		},
+
+		"materials.instruction_count": {
+			"enabled": true, "severity": "warning", "max_ps": 250, "max_vs": 400,
+			"why": "Shader cost per pixel/vertex. Masters need headroom for features retrofitted later (e.g. weather). Interactive editor only (needs compiled shaders)."
+		},
+		"materials.texture_samples": {
+			"enabled": true, "severity": "warning", "max": 8,
+			"why": "Texture sample nodes in a master graph (compile-free proxy for sampling cost)."
+		},
+		"materials.base_property_overrides": {
+			"enabled": true, "severity": "warning",
+			"why": "Material instances overriding blend mode / two-sided / shading model each compile a separate shader permutation. Prefer a sanctioned child master."
+		},
+
+		"textures.max_size": {
+			"enabled": true, "severity": "warning", "max": 2048, "allow_patterns": ["*_Hero_*", "*/UI/*"],
+			"why": "4K should be reserved for hero surfaces seen up close; 2K is the default world size."
+		},
+		"textures.non_streaming": {
+			"enabled": true, "severity": "error", "min_size": 256,
+			"why": "Non-streaming textures stay fully resident in memory regardless of distance."
+		},
+		"textures.non_power_of_two": {
+			"enabled": true, "severity": "warning",
+			"why": "Non-power-of-two textures can't generate full mip chains or stream."
+		},
+		"textures.memory_total": {
+			"enabled": true, "severity": "error", "max_mb": 512,
+			"why": "Estimated full-resolution memory of textures used by the audited level. Memory is the hard limit on console and Switch 2."
+		}
+	}
+}
