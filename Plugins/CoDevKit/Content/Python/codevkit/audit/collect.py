@@ -15,6 +15,13 @@ _PASSIVE_COMPONENTS = {"SceneComponent", "BillboardComponent", "ArrowComponent"}
 # Actor classes that legitimately carry only passive components.
 # Actors that legitimately have no rendering components of their own (world structure, editor helpers, and
 # World Partition landscapes whose components live in streaming proxies). Shared with fix.remove_empty_actors.
+def is_leftover_candidate(cls):
+    """Only plain ``Actor`` instances (what imported hierarchies and old pivots are) can be empty / grouping leftovers.
+    Any subclass — C++ or Blueprint, e.g. CoDevKit's Weather Controller or a level's manager actors — is assumed to
+    do something even with only a scene component, so it's never reported as empty or removed by the cleanup fix."""
+    return cls == "Actor" and cls not in _EMPTY_EXEMPT_CLASSES
+
+
 _EMPTY_EXEMPT_CLASSES = {"WorldSettings", "LevelBounds", "WorldDataLayers", "WorldPartitionMiniMap",
                          "LevelInstance", "PackedLevelActor", "GroupActor", "Note",
                          "Landscape", "LandscapeStreamingProxy", "RecastNavMesh", "NavigationData", "AbstractNavData"}
@@ -171,7 +178,7 @@ def collect(budget, map_path=None, max_examples=5):
                     examples = data.mesh_actor_examples[mesh_path]
                     if len(examples) < max_examples:
                         examples.append(actor.get_actor_label())
-            elif comp_classes <= _PASSIVE_COMPONENTS and cls not in _EMPTY_EXEMPT_CLASSES:
+            elif comp_classes <= _PASSIVE_COMPONENTS and is_leftover_candidate(cls):
                 if actor.get_attached_actors():
                     # Pure grouping/pivot parent: not removable while children are attached.
                     data.grouping_actor_count += 1

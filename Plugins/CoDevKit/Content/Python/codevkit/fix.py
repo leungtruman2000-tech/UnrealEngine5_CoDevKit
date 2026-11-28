@@ -29,7 +29,7 @@ import unreal
 from . import budget as budget_mod
 
 _PASSIVE_COMPONENTS = {"SceneComponent", "BillboardComponent", "ArrowComponent"}
-from .audit.collect import _EMPTY_EXEMPT_CLASSES as _EXEMPT_CLASSES  # one list for audit and fix
+from .audit.collect import is_leftover_candidate  # one rule for audit and fix
 
 
 def _world():
@@ -72,7 +72,7 @@ def remove_empty_actors(budget, dry_run=True, max_examples=20):
         out = []
         for actor in sub.get_all_level_actors():
             cls = actor.get_class().get_name()
-            if cls in _EXEMPT_CLASSES or any(str(t) == ignore_tag for t in actor.tags):
+            if not is_leftover_candidate(cls) or any(str(t) == ignore_tag for t in actor.tags):
                 continue
             comps = {c.get_class().get_name() for c in actor.get_components_by_class(unreal.ActorComponent)}
             if comps <= _PASSIVE_COMPONENTS and not actor.get_attached_actors():

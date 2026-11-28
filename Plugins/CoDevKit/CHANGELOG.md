@@ -8,6 +8,9 @@ All notable changes to CoDevKit. Versions follow `MAJOR.MINOR.PATCH`; pre-1.0 mi
 - Two tabs under Tools: **CoDevKit Audit & Fix** and **CoDevKit Retrofit** (same widget, two modes). Retrofit tab:
   feature picker (weather / age), Preview, Apply…, Remove…, Add Weather Controller, Undo last change; list of the
   level's masters with status and instance counts. Retrofit apply/remove share the undo history with the fixes.
+- Fixed: the Weather Controller (only a scene component) was reported as an empty actor — and the cleanup fix would
+  have deleted it. Only plain `Actor` instances now count as empty/grouping leftovers; subclasses never do
+  (`audit.collect.is_leftover_candidate`, shared by audit and fix). Hong Kong: grouping count unchanged (862).
 - The Retrofit tab embeds the level's Weather Controller settings (Weather / Rain / Rain Mask / Age categories only),
   found automatically and refreshed when the level or controller changes.
 
