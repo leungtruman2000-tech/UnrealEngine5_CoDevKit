@@ -38,10 +38,14 @@ that back.
 
 ## Try it
 
+This is a **plugin-only repository**: it holds the two plugins and their docs, not a game project. Drop the plugin
+into any Unreal Engine 5 C++ project (a Blueprint project works once it has one C++ class so plugins can build).
+
 Requirements: Unreal Engine 5.8 (developed on 5.8), Visual Studio 2022/2026 with the Unreal workload, Windows for the
 scripts. Python Editor Script Plugin, Editor Scripting Utilities and Data Validation are enabled as dependencies.
 
-1. Copy `Plugins/CoDevKit` into your project's `Plugins/` and build the editor target.
+1. Copy `Plugins/CoDevKit` (and optionally `Plugins/CoDevKitMCP`) into your project's `Plugins/` folder, enable it in
+   the `.uproject` or Edit › Plugins, and build the editor target.
 2. Open a level, then **Tools › CoDevKit Audit & Fix** → *Audit open level*. Select a finding with an automatic fix →
    *Preview fix* → *Apply fix…*.
 3. **Tools › CoDevKit Retrofit** → pick *weather* or *age* → *Preview* → *Apply…* → *Add Weather Controller*, then
@@ -54,7 +58,8 @@ scripts. Python Editor Script Plugin, Editor Scripting Utilities and Data Valida
    Plugins\CoDevKit\Scripts\RunCI.ps1        -Project Game.uproject -Maps /Game/Maps/City
    ```
 
-This repository doesn't include the Hong Kong environment (third-party licence); any UE5 level works as a test case.
+The Hong Kong environment is a paid Fab asset and isn't included; the screenshots are renders of it made while testing
+the tool. Any UE5 level works as a test case.
 
 ## Repository
 

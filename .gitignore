@@ -22,6 +22,15 @@ __pycache__/
 # Plugins/CoDevKit/Content and ARE versioned (hence the leading slash: only the project's own Content folder).
 /Content/
 
+# --- Host project (plugin-only repo) ---------------------------------------------
+# The plugins were developed in a local C++ project; it isn't published — drop Plugins/CoDevKit into your own project.
+/*.uproject
+/Source/
+/Config/
+/Shaders/
+/Tools/
+.vsconfig
+
 # --- Working notes (kept locally, not part of the published repo) ---------------
 CLAUDE.md
 PROGRESS.md
