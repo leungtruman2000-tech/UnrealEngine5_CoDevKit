@@ -2,6 +2,25 @@
 
 All notable changes to CoDevKit. Versions follow `MAJOR.MINOR.PATCH`; pre-1.0 minors may break APIs.
 
+## [0.13.1] — 2026-11-29 — Material correctness in game
+
+### Fixed
+- **Instanced meshes rendered the default grid material in game.** The instancing fix created instanced components
+  whose masters lacked *Used with Instanced Static Meshes*; the editor sets missing usage flags on the fly, a
+  standalone game or cooked build renders the default material. Found in a retrofit screenshot (Abandoned City curbs:
+  grey checker, no snow). The instancing fix now sets the flags it needs (backed up, in its report).
+- Corrected the 0.13 Abandoned City benchmark, which had compared against that broken copy: with all usage warnings
+  gone, 0 better / 0 worse / 20 no significant change (was reported as 7 better).
+
+### Added
+- `materials.missing_usage_flags` (error) + `material_usage` fix: masters missing *Used with Instanced Static Meshes*
+  or *Used with Nanite* for the geometry they render on in the level.
+- `meshes.default_material` (error) + `default_materials` fix: mesh slots showing the engine grid (empty, or
+  WorldGridMaterial). Filled only from evidence: a material named like the slot (nearest folder), or a near-identical
+  slot name on the same mesh (import typo). Copies whose component overrides the slot don't count.
+  Abandoned City: `SM_Road_1` slot `MI_Road_1` → MI_Road_1 (60 copies); `SM_Building_4` slot `ParaphetBuilding` →
+  the material of `ParapethBuilding` (9 copies).
+
 ## [0.13.0] — 2026-11-29 — Lighting, decals, foliage; four new test levels
 
 Tested on four more third-party levels (Abandoned City, Medieval, CyberPunk City, Tropical Rainforest), each with
@@ -60,7 +79,7 @@ problems Hong Kong didn't have.
 
 ### Verified (headless, interleaved benchmarks, 3 pairs) — `Docs/CaseStudies/DemoLevels_LightingDecalsFoliage.md`
 - CyberPunk `lights`: 16 better / 0 worse; GPU −6.7…−23.3 % (shadow projection 2.0 → 0.55 ms at the aerial view).
-- Abandoned City `instancing`+`foliage`: 7 better / 0 worse; render −1.7…−11.3 %; all 525 foliage instances kept.
+- Abandoned City `instancing`+`foliage`: all 525 foliage instances kept. (Benchmark corrected in 0.13.1: 0 / 0 / 20 n.s.)
 - Medieval / Rainforest `foliage` (+ instancing): no significant change at the authors' cameras (reported as such).
 - Foliage revert restores every type exactly (13 + 4 types).
 - Not yet verified in the live editor panel (Preview / Apply / Undo of the new fixes).

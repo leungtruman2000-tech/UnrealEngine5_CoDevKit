@@ -26,7 +26,7 @@ import time
 
 import unreal
 
-from . import budget as budget_mod
+from . import assets, budget as budget_mod
 
 _PASSIVE_COMPONENTS = {"SceneComponent", "BillboardComponent", "ArrowComponent"}
 from .audit.collect import is_leftover_candidate  # one rule for audit and fix
@@ -196,6 +196,24 @@ def run(fix, map_path=None, out_map=None, dry_run=True, overwrite=False, label=N
     steps = {}
     if fix == "instancing":
         steps["instancing"] = instance_repeated_meshes(budget, dry_run)
+        # Instanced components need "Used with Instanced Static Meshes" on their masters, or a standalone game / cooked
+        # build renders them with the default grid material (the editor hides this by setting the flag on the fly).
+        from . import fix_usage
+        stamp0 = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        if dry_run:
+            need = set()
+            for m in steps["instancing"].get("meshes", []):
+                mesh = unreal.load_asset(m["mesh"])
+                for s in (mesh.static_materials if mesh else []):
+                    base = s.material_interface.get_base_material() if s.material_interface else None
+                    if base and not base.get_editor_property(fix_usage.FLAG) and not base.get_path_name().startswith("/Engine/"):
+                        need.add(base.get_path_name())
+            steps["material_usage"] = {"changed": len(need), "changes": [{"material": p} for p in sorted(need)], "dry_run": True}
+        else:
+            backup = assets.Backup(os.path.join(out_dir or os.path.join(budget_mod.project_dir(), "Saved", "CoDevKit", "Fix"),
+                                                "Backup", "%s_usage_%s" % (label or fix, stamp0)))
+            ch = fix_usage.ensure(backup)
+            steps["material_usage"] = {"changed": len(ch), "changes": ch, "swap_manifest": backup.write_manifest()}
         # Grouping parents only become empty once their children are gone, so a dry run can't count them yet.
         steps["empty_actors"] = remove_empty_actors(budget, dry_run)
         if dry_run:
@@ -274,6 +292,14 @@ def to_markdown(r):
                                        " (%s)" % empty["note"] if empty.get("note") else ""))
         if empty.get("examples"):
             out.append("- Examples: %s" % ", ".join(empty["examples"]))
+    usage = r["steps"].get("material_usage")
+    if usage:
+        out.append("## Material usage (Used with Instanced Static Meshes)\n")
+        out.append("- %s: **%d** base material(s)%s" % ("Would set" if r["dry_run"] else "Set", usage["changed"],
+                                                        " — backups: `%s`" % usage["swap_manifest"] if usage.get("swap_manifest") else ""))
+        for c in usage["changes"][:40]:
+            out.append("  - %s" % c["material"].rsplit("/", 1)[-1].split(".")[0])
+        out.append("")
     for key in ("lights", "legacy_lighting", "decals"):
         step = r["steps"].get(key)
         if not step:

@@ -31,7 +31,8 @@ def main(argv):
 
     p_fix = sub.add_parser("fix", help="Run a content fix (dry run by default)")
     p_fix.add_argument("fix", choices=["instancing", "empty_actors", "lights", "legacy_lighting", "decals",
-                                       "texture_max_size", "material_overrides", "nanite_translucent", "foliage"])
+                                       "texture_max_size", "material_overrides", "nanite_translucent", "foliage",
+                                       "default_materials", "material_usage"])
     p_fix.add_argument("--map")
     p_fix.add_argument("--option", help="nanite_translucent: nanite_off (default) or masked")
     p_fix.add_argument("--revert", help="asset fixes: report JSON whose changes to undo")
@@ -74,7 +75,8 @@ def main(argv):
                                                "swap_manifest": r["swap_manifest"], **r["report_paths"]}))
         return 0
     asset_fixes = {"texture_max_size": "fix_textures", "material_overrides": "fix_overrides",
-                   "nanite_translucent": "fix_nanite", "foliage": "fix_foliage"}
+                   "nanite_translucent": "fix_nanite", "foliage": "fix_foliage", "default_materials": "fix_slots",
+                   "material_usage": "fix_usage"}
     if args.command == "fix" and args.fix in asset_fixes:
         mod = getattr(codevkit, asset_fixes[args.fix])
         if args.revert:

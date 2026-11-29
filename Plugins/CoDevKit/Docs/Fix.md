@@ -97,6 +97,24 @@ saved" in the report. Found on the Tropical Rainforest demo, whose persistent le
 live in two sublevels of the original pack: a "save as" of the persistent level alone would have lost the fix
 (or, saved, changed the pack's own sublevels). The open level must be saved before a fix copies it.
 
+- **Material usage flags are set** (0.13.1): instanced components need *Used with Instanced Static Meshes* on their
+  masters. The editor sets missing flags on the fly, so a copy looks right in the editor but a standalone game or
+  cooked build renders the default grid material (Abandoned City's curbs). The fix sets the flags (backed up) and
+  lists them in its report.
+
+### `material_usage` — usage flags the level needs (asset fix)
+
+Sets *Used with Instanced Static Meshes* (for ISM/HISM components) and *Used with Nanite* (for Nanite meshes) on the
+base materials that render them without the flag (`materials.missing_usage_flags`). Check a standalone run's log for
+`missing usage flag … Default Material will be used in game` — after the fix there should be none.
+
+### `default_materials` — slots showing the engine grid (asset fix)
+
+Fills mesh slots that are empty or hold `WorldGridMaterial`, only from evidence in the asset: a material **named like
+the slot** (import keeps names; nearest folder wins), or the material of a **near-identically named slot on the same
+mesh** (`ParaphetBuilding` empty, `ParapethBuilding` → `MI_Tileable_Concrete`; similarity ≥ 0.85). Anything else is
+listed for a person. Copies whose component overrides the slot aren't counted.
+
 ### `empty_actors` — remove empty actors
 
 Deletes actors whose only components are scene/billboard/arrow components and that have no attached children

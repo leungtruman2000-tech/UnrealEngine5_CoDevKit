@@ -24,7 +24,7 @@
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Project,
-    [Parameter(Mandatory = $true)][ValidateSet("instancing", "empty_actors", "lights", "legacy_lighting", "decals", "texture_max_size", "material_overrides", "nanite_translucent", "foliage")][string]$Fix,
+    [Parameter(Mandatory = $true)][ValidateSet("instancing", "empty_actors", "lights", "legacy_lighting", "decals", "texture_max_size", "material_overrides", "nanite_translucent", "foliage", "default_materials", "material_usage")][string]$Fix,
     [string]$Map = "",
     [string]$Revert = "",      # asset fixes: report JSON of an applied run to undo (with -Apply)
     [ValidateSet("", "nanite_off", "masked")][string]$Option = "",  # nanite_translucent: nanite_off (default) or masked

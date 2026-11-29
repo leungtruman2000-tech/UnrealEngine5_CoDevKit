@@ -23,6 +23,10 @@
 			"why": "Max draw distance = radius x draw_distance_per_radius, clamped to [min, max]; the last fade_fraction of it fades out. Lights wider than skip_radius_above are key/fill lights and are left alone. set_movable applies only when static lighting is disabled."
 		},
 		"decals": { "fade_screen_size": 0.01 },
+		"default_materials": {
+			"min_similarity": 0.85,
+			"why": "A slot with no material / WorldGridMaterial gets the material named like the slot, else the material of a near-identically named slot on the same mesh (import typos), similarity >= min_similarity. Nothing else is guessed."
+		},
 		"foliage": {
 			"min_instances": 100,
 			"cull_at_pixels": 8, "min_cull_distance": 3000, "max_cull_distance": 60000,
@@ -72,6 +76,16 @@
 		"meshes.non_nanite_high_poly": {
 			"enabled": true, "severity": "warning", "max_triangles": 50000,
 			"why": "Dense opaque meshes without Nanite or LODs are expensive at distance."
+		},
+
+		"meshes.default_material": {
+			"enabled": true, "severity": "error",
+			"why": "Mesh slots with no material or the engine's WorldGridMaterial render the grey checker grid in game - an import/packaging mistake that weather and lighting changes make very visible."
+		},
+
+		"materials.missing_usage_flags": {
+			"enabled": true, "severity": "error",
+			"why": "Masters need a usage flag per kind of geometry they render on (instanced meshes, Nanite). The editor sets missing flags on the fly, but a standalone game or cooked build renders those meshes with the default grid material."
 		},
 
 		"materials.instruction_count": {

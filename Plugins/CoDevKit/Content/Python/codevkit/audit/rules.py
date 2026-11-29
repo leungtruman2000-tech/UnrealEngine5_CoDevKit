@@ -180,6 +180,47 @@ def nanite_unsupported_material(data, cfg):
         auto_fix="nanite_translucent")]
 
 
+def default_material(data, cfg):
+    items = []
+    for path, mesh in data.meshes.items():
+        for s in mesh.get("default_slots", []):
+            items.append({"name": _short(path), "path": path, "placed": s.get("showing", mesh.get("placed", 0)),
+                          "detail": "slot %d '%s' → %s, shown on %d placed cop%s" % (
+                              s["index"], s["slot"], _short(s["material"]) if s["material"] else "no material",
+                              s.get("showing", 0), "y" if s.get("showing") == 1 else "ies")})
+    if not items:
+        return []
+    items.sort(key=lambda i: -i["placed"])
+    return [finding(
+        "meshes.default_material", cfg,
+        "%d mesh slots render the engine's default grid material" % len(items),
+        "Empty slots, or WorldGridMaterial left in by import: those faces show the grey checker grid in game.",
+        count=len(items), items=items,
+        fix="Assign the intended material. The automatic fix uses the material named like the slot, or a near-identically "
+            "named slot on the same mesh (import typos); anything else is listed for a person.",
+        auto_fix="default_materials")]
+
+
+_USAGE_LABELS = {"used_with_instanced_static_meshes": "Used with Instanced Static Meshes",
+                 "used_with_nanite": "Used with Nanite"}
+
+
+def missing_usage_flags(data, cfg):
+    hits = getattr(data, "usage_missing", {}) or {}
+    if not hits:
+        return []
+    items = [{"name": _short(p), "path": p, "detail": "%s missing, %s copies" % (_USAGE_LABELS.get(f, f), format(n, ","))}
+             for (p, f), n in sorted(hits.items(), key=lambda kv: -kv[1])]
+    return [finding(
+        "materials.missing_usage_flags", cfg,
+        "%d master usage flags missing (instancing / Nanite)" % len(items),
+        "A master needs a usage flag for each kind of geometry it renders on. The editor sets missing ones on the fly, "
+        "so the level looks right while you work, but a standalone game or cooked build renders those meshes with the "
+        "default grid material.",
+        count=len(items), items=items,
+        fix="Enable the usage flags on the master (and save it).", auto_fix="material_usage")]
+
+
 def non_nanite_high_poly(data, cfg):
     limit = cfg.get("max_triangles", 50000)
     items = [{"name": _short(p), "path": p, "detail": "%s tris, %d LOD(s)" % (format(m["triangles_lod0"], ","), m["lods"])}
@@ -353,6 +394,8 @@ RULES = {
     "meshes.nanite_programmable_raster": nanite_programmable_raster,
     "meshes.nanite_unsupported_material": nanite_unsupported_material,
     "meshes.non_nanite_high_poly": non_nanite_high_poly,
+    "meshes.default_material": default_material,
+    "materials.missing_usage_flags": missing_usage_flags,
     "materials.instruction_count": instruction_count,
     "materials.texture_samples": texture_samples,
     "materials.base_property_overrides": base_property_overrides,

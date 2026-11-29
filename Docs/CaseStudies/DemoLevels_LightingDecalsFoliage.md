@@ -58,7 +58,7 @@ place now always back up every level file first.
 | Level | Verdict | Render thread | GPU |
 |---|---|---|---|
 | CyberPunk (lights) | **16 better / 0 worse** / 4 n.s. | −7.5 … −21.7 % | **−6.7 … −23.3 %** (aerial 8.64 → 6.62 ms) |
-| Abandoned City (instancing, foliage) | 7 better / 0 worse / 13 n.s. | −1.7 … −11.3 % | −1.6 … −2.4 % (2 shots) |
+| Abandoned City (instancing, foliage, usage flags) | 0 better / 0 worse / 20 n.s. (corrected, see below) | trend −0.3 … −9.5 %, n.s. | n.s. |
 | Medieval (foliage cull) | 0 better / 1 worse (p99, one shot) / 19 n.s. | n.s. | n.s. |
 | Rainforest (instancing, foliage cull) | 0 better / 1 worse (p99, one shot) / 19 n.s. | n.s. | n.s. |
 
@@ -68,6 +68,25 @@ place now always back up every level file first.
   mostly beyond what those views show, and the levels are GPU-bound on things the defaults deliberately leave alone
   (Rainforest: 250k trailing-root instances casting shadows; turning that off is an art call). The p99 flags swing
   both ways between shots (−15 % / +57 %), i.e. hitch noise, not a regression the averages show. Reported as is.
+
+### Correction: the first Abandoned City result was flattered by a CoDevKit bug
+
+The first run reported 7 better / 0 worse (render −1.7 … −11.3 %). A retrofit screenshot later showed the alley's
+curb stones as the grey checker grid in game. The game log said why: `MI_Sidewalk_Stone missing usage flag
+InstancedStaticMeshes! Default Material will be used in game.` The instancing fix had turned 1,324 curb/wall actors
+into instanced components whose master (`M_Master_VertexPainted`) — and the glass master, 295 copies — lacked *Used
+with Instanced Static Meshes*. The editor sets missing usage flags on the fly, so the copy looked right in the editor;
+a standalone game (and a cooked build) can't, and renders the cheap default material instead — which is part of why
+the copy measured faster. The pack also shipped two Nanite masters without *Used with Nanite* (3 warnings in the
+original level too), a curb mesh slot set to `WorldGridMaterial`, and an empty parapet slot (a misspelt duplicate of
+a named one).
+
+Fixes: the instancing fix now sets the usage flags it needs (backed up); a new rule
+(`materials.missing_usage_flags`) and fix (`material_usage`) cover levels instanced elsewhere and Nanite; another
+(`meshes.default_material` / `default_materials`) fills slots from evidence in the asset. Re-run with every usage
+warning gone from both levels' logs: **0 better / 0 worse / 20 no significant change** — the instancing removed 1,990
+actors, but this level's frame time sits elsewhere (translucency, below). Hong Kong was checked: its masters already
+had the flag, so its results stand.
 
 ## 4. The biggest cost wasn't in any static check
 

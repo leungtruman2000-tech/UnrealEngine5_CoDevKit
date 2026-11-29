@@ -52,6 +52,17 @@ _BYTES_PER_PIXEL = {
 }
 
 
+ENGINE_DEFAULT_MATERIALS = {"WorldGridMaterial", "DefaultMaterial"}
+
+
+def is_default_material(mat):
+    """True for an empty slot or an engine default material (renders the grey checker grid)."""
+    if mat is None:
+        return True
+    p = mat.get_path_name()
+    return p.startswith("/Engine/EngineMaterials/") and mat.get_name() in ENGINE_DEFAULT_MATERIALS
+
+
 def _enum_name(value):
     s = str(value)
     # "<TextureCompressionSettings.TC_DEFAULT: 0>" -> "TC_DEFAULT"
@@ -222,6 +233,9 @@ def collect(budget, map_path=None, max_examples=5):
                         data.empty_actors.append(actor.get_actor_label())
 
     with _timed(data, "meshes"):
+        data.component_copies = collections.Counter()   # mesh path -> placed copies (actors + instances)
+        data.usage_missing = collections.Counter()      # (base material, usage flag) -> copies rendering without it
+        slot_overrides = collections.Counter()           # (mesh path, slot) -> copies overriding that slot
         component_materials = collections.Counter()
         material_objs = {}   # keep the objects: dynamic instances (MIDs from Blueprints) are transient, can't be reloaded by path
         mesh_objs = {}
@@ -230,6 +244,20 @@ def collect(budget, map_path=None, max_examples=5):
             if not mesh:
                 continue
             mesh_objs[_path(mesh)] = mesh
+            n_copies = comp.get_instance_count() if isinstance(comp, unreal.InstancedStaticMeshComponent) else 1
+            flags = (["used_with_instanced_static_meshes"] if isinstance(comp, unreal.InstancedStaticMeshComponent) else []) + \
+                (["used_with_nanite"] if mesh.get_editor_property("nanite_settings").get_editor_property("enabled") else [])
+            if flags:
+                for mat in comp.get_materials():
+                    base = mat.get_base_material() if mat else None
+                    if base and not base.get_path_name().startswith("/Engine/"):
+                        for f in flags:
+                            if not _safe_prop(base, f):
+                                data.usage_missing[(_path(base), f)] += n_copies
+            data.component_copies[_path(mesh)] += n_copies
+            for i, ov in enumerate(comp.get_editor_property("override_materials") or []):
+                if ov is not None and not is_default_material(ov):   # this copy hides the mesh's slot material
+                    slot_overrides[(_path(mesh), i)] += n_copies
             for mat in comp.get_editor_property("override_materials") or []:
                 if mat:
                     if isinstance(mat, unreal.MaterialInstanceDynamic):
@@ -243,12 +271,19 @@ def collect(budget, map_path=None, max_examples=5):
             except Exception:
                 tris = None
             slots = [_path(s.material_interface) for s in mesh.static_materials]
+            # Slots that render the engine's checker grid: no material, or an engine default material left in by import.
+            default_slots = [{"index": i, "slot": str(s.material_slot_name), "material": _path(s.material_interface),
+                              "showing": data.component_copies[path] - slot_overrides[(path, i)]}
+                             for i, s in enumerate(mesh.static_materials) if is_default_material(s.material_interface)]
+            default_slots = [s for s in default_slots if s["showing"] > 0]   # only slots some copy actually renders
             data.meshes[path] = {
+                "default_slots": default_slots,
                 "nanite": bool(nanite),
                 "triangles_lod0": tris,
                 "lods": mesh.get_num_lods(),
                 "materials": slots,
                 "actor_copies": data.mesh_actor_counts.get(path, 0),
+                "placed": data.component_copies.get(path, 0),
             }
 
     with _timed(data, "scene"):

@@ -28,11 +28,11 @@ cli       Command-line entry point for headless runs (commandlet).
 See ``Plugins/CoDevKit/Docs`` for the full documentation.
 """
 
-__version__ = "0.13.0"
+__version__ = "0.13.1"
 
 from . import audit, budget, compare, profile, report, textures  # noqa: E402,F401  (importable without the editor)
 
 try:  # editor-only helpers
-    from . import assets, bench, fix, fix_foliage, fix_nanite, fix_overrides, fix_scene, fix_textures, panel, retrofit, validate  # noqa: F401
+    from . import assets, bench, fix, fix_foliage, fix_nanite, fix_overrides, fix_scene, fix_slots, fix_textures, fix_usage, panel, retrofit, validate  # noqa: F401
 except ImportError:  # running outside Unreal (e.g. python -m codevkit.textures)
     assets = bench = fix = fix_nanite = fix_overrides = fix_textures = panel = retrofit = validate = None

@@ -65,6 +65,8 @@ Each finding:
 | `meshes.nanite_programmable_raster` | warning | — | Nanite meshes whose (effective) materials use WPO, PDO, displacement or masking |
 | `meshes.nanite_unsupported_material` | error | — | Nanite meshes with translucent/unsupported (effective) blend modes |
 | `meshes.non_nanite_high_poly` | warning | `max_triangles` 50,000 | Dense non-Nanite meshes with a single LOD |
+| `meshes.default_material` | error | — | Mesh slots that are empty or hold `WorldGridMaterial`, shown by at least one placed copy (fix: `default_materials`) |
+| `materials.missing_usage_flags` | error | — | Masters lacking *Used with Instanced Static Meshes* / *Used with Nanite* for geometry they render on — default material in game (fix: `material_usage`) |
 | `materials.instruction_count` | warning | `max_ps` 250, `max_vs` 400 | Compiled shader instructions of base materials — **interactive editor only** |
 | `materials.texture_samples` | warning | `max` 8 | Texture sample nodes in base material graphs (compile-free) |
 | `materials.base_property_overrides` | warning | — | Instances overriding blend mode / two-sided / shading model (extra permutations) |

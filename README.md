@@ -33,13 +33,18 @@ that back.
 | Level | Main problem found | Fix | Measured (interleaved, paired) |
 |---|---|---|---|
 | CyberPunk City | 123 "static" lights never baked (static lighting off), 119 without draw distance, 56 shadowed | `lights` | GPU **−6.7 % to −23.3 %**, 16 better / 0 worse |
-| Abandoned City | 2,737 loose mesh actors; 5 Cascade smoke emitters | `instancing`, `foliage` | render −1.7 % to −11.3 %, 7 better / 0 worse; **smoke = up to 20 ms GPU** (show-flag A/B) |
+| Abandoned City | 2,737 loose mesh actors; 5 Cascade smoke emitters; grid-material curbs and parapets | `instancing`, `foliage`, `default_materials`, `material_usage` | no significant change (2,906 → 916 actors; all cameras trend faster, not consistently); **smoke = up to 20 ms GPU** (show-flag A/B) |
 | Medieval | 591 decals in Blueprints; 43k foliage instances never culled | `foliage` | no significant change at the authors' cameras |
 | Tropical Rainforest | 765 of 766 actors in streaming sublevels; 489k foliage instances | `instancing`, `foliage` | no significant change |
 
-The new levels also broke the tool in three silent ways, now fixed: instancing deleted foliage painted on the
-replaced actors, level fixes lost changes made in streaming sublevels, and Blueprint dynamic materials crashed the
-audit. Write-up: [Docs/CaseStudies/DemoLevels_LightingDecalsFoliage.md](Docs/CaseStudies/DemoLevels_LightingDecalsFoliage.md).
+The new levels also broke the tool in four silent ways, now fixed: instancing deleted foliage painted on the
+replaced actors, level fixes lost changes made in streaming sublevels, Blueprint dynamic materials crashed the
+audit — and instanced meshes whose master lacked the *Used with Instanced Static Meshes* flag rendered the default
+grid material in game (the editor sets the flag on the fly, so it only showed in standalone; it had also made the
+first Abandoned City benchmark look better than it was, since corrected). The audit now checks usage flags and
+default-material slots, and the instancing fix sets the flags it needs:
+
+![Instanced curb before and after the usage-flag fix](Docs/Report/img/fix_default_material.jpg) Write-up: [Docs/CaseStudies/DemoLevels_LightingDecalsFoliage.md](Docs/CaseStudies/DemoLevels_LightingDecalsFoliage.md).
 
 The largest cost on Abandoned City wasn't in any static rule: one camera sits next to a Cascade smoke emitter. An
 interleaved run with only `ShowFlag.Particles 0` changed proves it — 26.8 → 6.1 ms GPU at that view:
@@ -50,8 +55,8 @@ interleaved run with only `ShowFlag.Particles 0` changed proves it — 26.8 → 
 
 | | |
 |---|---|
-| **Audit** | 33 budget rules over a level and the assets it uses: actors, primitives, Nanite materials, texture size and memory, material overrides, **lights** (unbaked static lights, shadowed/overlapping lights, draw distances), **decals**, **foliage** (cull, shadows, wind, collision per foliage type), **particles**, legacy actors. Reads the project's renderer settings. HTML / Markdown / JSON, headless in seconds |
-| **Fix** | Instancing of repeated meshes (keeps painted foliage), empty-actor cleanup, light mobility + draw distances, baked-lighting leftovers, decal fade, foliage type settings, texture memory fit-to-budget, material overrides → child masters, translucent-on-Nanite. Dry run, backups, exact undo; level fixes copy sublevels too |
+| **Audit** | 35 budget rules over a level and the assets it uses: actors, primitives, Nanite materials, texture size and memory, material overrides, **lights** (unbaked static lights, shadowed/overlapping lights, draw distances), **decals**, **foliage** (cull, shadows, wind, collision per foliage type), **particles**, legacy actors. Reads the project's renderer settings. HTML / Markdown / JSON, headless in seconds |
+| **Fix** | Instancing of repeated meshes (keeps painted foliage, sets the material usage flags it needs), empty-actor cleanup, default-grid material slots, missing material usage flags, light mobility + draw distances, baked-lighting leftovers, decal fade, foliage type settings, texture memory fit-to-budget, material overrides → child masters, translucent-on-Nanite. Dry run, backups, exact undo; level fixes copy sublevels too |
 | **Benchmark & Compare** | Standalone game through fixed cameras: thread / GPU-pass / memory timings per quality tier. Interleaved A/B runs and a paired significance rule validated with A/A tests; preflight blocks busy or throttled machines |
 | **Retrofit** | Injects material functions into existing masters: **weather** (wetness, puddles, rain ripples, snow that builds up, a rain mask so sheltered spots stay dry, rain that soaks and dries) and **age** (saturation-aware sun fade, grime, streaks, moss, rust on rough metal, dust, ash). Quality tiers; one controller actor |
 | **Pipeline** | The same rules as Unreal **Data Validation** on save, two editor panels (Audit & Fix, Retrofit with live controls), and `RunCI.ps1` with JUnit output for build machines |
@@ -68,7 +73,8 @@ animate in them, and the neon reflects through Lumen.
 ![Rain on CyberPunk City](Docs/Report/img/retrofit_rain_cyberpunk.jpg)
 
 **One alley, three weathers — Abandoned City.** Rain, snow that settles on up-facing surfaces first and builds
-over the rubble, and wind-blown dust from the age function.
+over the rubble, and wind-blown dust from the age function. (This view first exposed the usage-flag bug above: the
+curb stones rendered as the grey grid and took no snow.)
 
 ![Weather on Abandoned City](Docs/Report/img/retrofit_weather_abandoned.jpg)
 

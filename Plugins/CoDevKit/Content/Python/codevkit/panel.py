@@ -23,6 +23,8 @@ FIX_NAMES = {
     "legacy_lighting": "Remove baked-lighting volumes",
     "decals": "Fade out decals that never fade",
     "foliage": "Foliage cull, shadow, wind and collision settings",
+    "default_materials": "Fill mesh slots showing the default grid material",
+    "material_usage": "Usage flags (instancing, Nanite) on masters",
 }
 # Fixes where the right answer is an art call: the confirmation offers these choices (first = recommended).
 FIX_CHOICES = {
@@ -194,6 +196,20 @@ def _plan_rows(fix_id, r):
             for s in step.get("skipped", []):
                 rows.append({"severity": "note", "rule": key, "name": "skipped", "path": "", "detail": s,
                              "title": FIX_NAMES[key], "why": "", "fix": "", "auto_fix": fix_id})
+    elif fix_id == "material_usage":
+        for c in r["changes"]:
+            rows.append({"severity": "info", "rule": fix_id, "name": c["material"].rsplit("/", 1)[-1].split(".")[0],
+                         "path": c["material"].split(".", 1)[0],
+                         "detail": "%s copies → %s" % (c.get("copies", ""), ", ".join(c["set"])),
+                         "title": FIX_NAMES[fix_id], "why": "", "fix": "", "auto_fix": fix_id})
+    elif fix_id == "default_materials":
+        from .fix_slots import short
+        for c in r["changes"]:
+            rows.append({"severity": "note" if c.get("skipped") else "info", "rule": fix_id,
+                         "name": short(c["mesh"]), "path": c["mesh"].split(".", 1)[0],
+                         "detail": "slot %d '%s': %s → %s · %s" % (c["index"], c["slot"], short(c["was"]), short(c["set"]),
+                                                                  c.get("skipped") or c.get("why")),
+                         "title": FIX_NAMES[fix_id], "why": "", "fix": "", "auto_fix": fix_id})
     elif fix_id == "foliage":
         from .fix_foliage import describe
         for c in r["changes"]:
@@ -252,6 +268,11 @@ def _fix_summary(fix_id, r, dry_run):
     if fix_id == "nanite_translucent":
         n = sum(1 for c in r["changes"] if c.get("set"))
         return "%s — %s: %s on %d asset(s)" % (verb, FIX_NAMES[fix_id], r["option_text"], n)
+    if fix_id == "material_usage":
+        return "%s — %s: %d master(s)" % (verb, FIX_NAMES[fix_id], len(r["changes"]))
+    if fix_id == "default_materials":
+        n = sum(1 for c in r["changes"] if not c.get("skipped"))
+        return "%s — %s: %d of %d slots" % (verb, FIX_NAMES[fix_id], n, len(r["changes"]))
     if fix_id == "foliage":
         t = r["totals"]
         return "%s — %s: %d foliage types (%s instances)%s" % (verb, FIX_NAMES[fix_id], t["changed_types"],
@@ -269,6 +290,10 @@ def _changed(fix_id, r):
                     or any((r["steps"].get(k) or {}).get("changed") for k in SCENE_STEPS))
     if fix_id == "foliage":
         return bool(r["totals"].get("changed_types"))
+    if fix_id == "default_materials":
+        return any(not c.get("skipped") for c in r["changes"])
+    if fix_id == "material_usage":
+        return bool(r["changes"])
     if fix_id == "material_overrides":
         return any(g.get("changed") for g in r["groups"])
     return any(c.get("set") for c in r["changes"])
@@ -289,6 +314,12 @@ def _run_fix(fix_id, dry_run, option=None):
     if fix_id == "foliage":
         from . import fix_foliage
         return fix_foliage.run(None, dry_run=dry_run, label="panel_" + fix_id)
+    if fix_id == "default_materials":
+        from . import fix_slots
+        return fix_slots.run(None, dry_run=dry_run, label="panel_" + fix_id)
+    if fix_id == "material_usage":
+        from . import fix_usage
+        return fix_usage.run(None, dry_run=dry_run, label="panel_" + fix_id)
     mod = fix_textures if fix_id == "texture_max_size" else fix_overrides
     return mod.run(None, dry_run=dry_run, label="panel_" + fix_id)
 
@@ -367,9 +398,9 @@ def undo_last():
         else:
             msg = "Undo — this fix changed a CoDevKit copy in place; use Edit › Undo History, or reopen the original level."
     else:
-        from . import fix_foliage, fix_nanite
-        mod = {"texture_max_size": fix_textures, "nanite_translucent": fix_nanite,
-               "foliage": fix_foliage}.get(last["fix"], fix_overrides)
+        from . import fix_foliage, fix_nanite, fix_slots, fix_usage
+        mod = {"texture_max_size": fix_textures, "nanite_translucent": fix_nanite, "foliage": fix_foliage,
+               "default_materials": fix_slots, "material_usage": fix_usage}.get(last["fix"], fix_overrides)
         with unreal.ScopedSlowTask(1, "CoDevKit: undoing %s…" % FIX_NAMES[last["fix"]]) as task:
             task.make_dialog()
             mod.revert(last["report"], dry_run=False)
