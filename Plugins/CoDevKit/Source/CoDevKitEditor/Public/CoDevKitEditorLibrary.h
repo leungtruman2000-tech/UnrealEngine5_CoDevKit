@@ -102,6 +102,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CoDevKit|Fix")
 	static bool SetFoliageTypeCollision(UObject* FoliageType, FName Profile, int32 CollisionEnabled);
 
+	/**
+	 * Compile a material for the current shader platform and return its compile errors (empty = compiles). Used to
+	 * verify retrofits: a material that fails to translate renders the default material in game, and -game logs no reason.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CoDevKit|Retrofit")
+	static TArray<FString> GetMaterialCompileErrors(UMaterialInterface* Material);
+
 	/** Package names of the streaming sublevels a world references (loaded or not). */
 	UFUNCTION(BlueprintCallable, Category = "CoDevKit|Fix")
 	static TArray<FString> GetStreamingLevelPackages(UWorld* World);

@@ -15,7 +15,10 @@
 #include "FoliageType_InstancedStaticMesh.h"
 #include "InstancedFoliage.h"
 #include "InstancedFoliageActor.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
+#include "MaterialShared.h"
+#include "RHIShaderPlatform.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
@@ -104,6 +107,33 @@ bool UCoDevKitEditorLibrary::SetFoliageTypeCollision(UObject* FoliageType, FName
 	FPropertyChangedEvent Event(Prop);
 	Type->PostEditChangeProperty(Event);
 	return true;
+}
+
+TArray<FString> UCoDevKitEditorLibrary::GetMaterialCompileErrors(UMaterialInterface* Material)
+{
+	TArray<FString> Errors;
+	UMaterial* Base = Material ? Material->GetMaterial() : nullptr;
+	if (!Base)
+	{
+		Errors.Add(TEXT("no material"));
+		return Errors;
+	}
+	// Needs an editor with a renderer (not -nullrhi): that's where materials own render resources. An instance with
+	// static switches compiles its own permutation, so it's checked through its own resource.
+	if (Material == Base)
+	{
+		Base->ForceRecompileForRendering();
+	}
+	if (FMaterialResource* Resource = const_cast<FMaterialResource*>(Material->GetMaterialResource(GMaxRHIShaderPlatform)))
+	{
+		Resource->FinishCompilation();
+		Errors = Resource->GetCompileErrors();
+	}
+	else
+	{
+		Errors.Add(TEXT("no material resource (run in an editor with rendering, not -nullrhi)"));
+	}
+	return Errors;
 }
 
 TArray<FString> UCoDevKitEditorLibrary::GetStreamingLevelPackages(UWorld* World)

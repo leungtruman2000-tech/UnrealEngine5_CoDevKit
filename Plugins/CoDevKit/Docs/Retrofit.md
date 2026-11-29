@@ -157,8 +157,21 @@ The master gets **one new node** — a function call tagged `CDK_Retrofit:<featu
 nothing else in the graph changes. Any function that follows the naming convention can be retrofitted the same way.
 
 **Eligibility** (otherwise skipped with the reason in the report): master material (not an instance), surface
-domain, opaque or masked, not unlit, not using Material Attributes, not already retrofitted, and at least one of
-the function's properties connected. Unconnected properties use the function input's default.
+domain, opaque or masked, not unlit, not already retrofitted, and at least one of the function's properties
+connected. Unconnected properties use the function input's default.
+
+**Material Attributes masters** (0.14, including landscape masters): the master's single MaterialAttributes pin is
+fed through a tagged adapter — `BreakMaterialAttributes` (from the original source) → every attribute passed through →
+`MakeMaterialAttributes` (to the material) — and the steps above run on the Make node's inputs instead of the
+property pins. Removing the last feature removes the adapter and reconnects the original source (verified: same
+node count and pin source as before, on Medieval's landscape and vertex-paint masters).
+
+**Masters that read the pixel normal.** If the master's colour or specular uses `PixelNormalWS` or a Fresnel (directly
+or inside its functions), a Normal output that depends on them would make Normal depend on itself — the material
+fails to compile and renders the default material in game. Those masters are detected and keep their authored
+Normal: the function still reads it, every other output applies. Verify any retrofit with
+`unreal.CoDevKitEditorLibrary.get_material_compile_errors(material)` in an editor with a renderer (empty = compiles),
+or by checking a standalone run's log for `Failed to compile Material`.
 
 **Backup and revert.** Before saving a master, its `.uasset` is copied to
 `Saved/CoDevKit/Retrofit/Backup/<label>_<time>/`. `-Revert` removes the tagged call and reconnects the original
@@ -220,4 +233,6 @@ Reports: `Saved/CoDevKit/Retrofit/<label>_<time>.{json,md}`.
 - Instruction counts need compiled shaders → check in the interactive editor (Material Stats) or with the
   interactive audit; the headless run reports texture samples and node counts only.
 - World-space puddles move with moving objects' world position; fine for static environments.
-- Translucent, unlit and Material-Attributes masters are skipped (a Material-Attributes variant is a later step).
+- Masters that already reference 2 Material Parameter Collections (UE's limit) are skipped: the retrofit needs one.
+- Translucent and unlit masters are skipped. Masters that read the pixel normal keep their own Normal (no snow/dust
+  normal softening on them).

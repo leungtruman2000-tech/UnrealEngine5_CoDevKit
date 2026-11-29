@@ -10,7 +10,7 @@ public class CoDevKitEditor : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "CoDevKit" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "Json", "PythonScriptPlugin", "Slate", "SlateCore", "ToolMenus", "ContentBrowser", "AssetRegistry", "InputCore", "PropertyEditor", "Foliage" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "Json", "PythonScriptPlugin", "Slate", "SlateCore", "ToolMenus", "ContentBrowser", "AssetRegistry", "InputCore", "PropertyEditor", "Foliage", "RHI" });
 		PublicDependencyModuleNames.Add("DataValidation");
 	}
 }

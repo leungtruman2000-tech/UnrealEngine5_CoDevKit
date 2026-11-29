@@ -580,6 +580,126 @@ def build_feature_assets(feature, rebuild=False):
 
 # ----------------------------------------------------------------------------------------------- injection
 
+# ----------------------------------------------------------------------------------------------- property access
+# A master either feeds its properties directly (BaseColor, Roughness… pins) or, with "Use Material Attributes", one
+# MaterialAttributes pin. For the second kind CoDevKit inserts a tagged adapter — BreakMaterialAttributes fed by the
+# original source, every attribute passed straight through to a MakeMaterialAttributes on the material — and the
+# Make node's inputs then play the role of the property pins. With no feature left, the adapter is taken out again.
+
+MA_BREAK, MA_MAKE = TAG_PREFIX + "ma_break", TAG_PREFIX + "ma_make"
+MP_MA = unreal.MaterialProperty.MP_MATERIAL_ATTRIBUTES
+
+
+def _uses_ma(mat):
+    return bool(mat.get_editor_property("use_material_attributes"))
+
+
+def _ma_adapter(mat):
+    brk = make = None
+    for e in L.get_material_expressions(mat):
+        d = str(e.get_editor_property("desc") or "")
+        if d == MA_BREAK:
+            brk = e
+        elif d == MA_MAKE:
+            make = e
+    return brk, make
+
+
+def _ensure_ma_adapter(mat, x):
+    brk, make = _ma_adapter(mat)
+    if make:
+        return brk, make
+    src = L.get_material_property_input_node(mat, MP_MA)
+    if src is None:
+        raise RuntimeError("Material Attributes master with nothing connected")
+    out = L.get_material_property_input_node_output_name(mat, MP_MA)
+    brk = L.create_material_expression(mat, unreal.MaterialExpressionBreakMaterialAttributes, x, 0)
+    brk.set_editor_property("desc", MA_BREAK)
+    make = L.create_material_expression(mat, unreal.MaterialExpressionMakeMaterialAttributes, x + 900, 0)
+    make.set_editor_property("desc", MA_MAKE)
+    L.connect_material_expressions(src, out, brk, "")
+    for name in L.get_material_expression_input_names(make):     # pass every attribute through unchanged
+        L.connect_material_expressions(brk, str(name), make, str(name))
+    L.connect_material_property(make, "", MP_MA)
+    return brk, make
+
+
+def _drop_ma_adapter(mat):
+    brk, make = _ma_adapter(mat)
+    if not make:
+        return
+    src = L.get_inputs_for_material_expression(mat, brk)[0] if brk else None
+    if src:
+        L.connect_material_property(src, L.get_input_node_output_name_for_material_expression(brk, src), MP_MA)
+    for e in (make, brk):
+        if e:
+            L.delete_material_expression(mat, e)
+
+
+def _prop_source(mat, pin):
+    """(expression, output name) feeding property ``pin`` (directly or through the attributes adapter), or None."""
+    if _uses_ma(mat):
+        _, make = _ma_adapter(mat)
+        return _input_source(mat, make, pin) if make else None
+    src = L.get_material_property_input_node(mat, PROPERTIES[pin])
+    return (src, L.get_material_property_input_node_output_name(mat, PROPERTIES[pin])) if src else None
+
+
+def _prop_connect(mat, pin, expr, out):
+    if _uses_ma(mat):
+        L.connect_material_expressions(expr, out, _ma_adapter(mat)[1], pin)
+    else:
+        L.connect_material_property(expr, out, PROPERTIES[pin])
+
+
+_PIXEL_NORMAL_CLASSES = ("MaterialExpressionPixelNormalWS", "MaterialExpressionFresnel")
+
+
+def _uses_pixel_normal(mat, _seen=None):
+    """True if the graph (or a function it calls, recursively) reads the final pixel normal: PixelNormalWS, or a Fresnel
+    without its own normal. Such a master can't take a Normal output that depends on its other attributes (snow/dust
+    soften normals using base colour), or the Normal would depend on itself — the material then fails to compile and
+    renders the default material in game."""
+    seen = _seen if _seen is not None else set()
+    exprs = L.get_material_function_expressions(mat) if isinstance(mat, unreal.MaterialFunction) else L.get_material_expressions(mat)
+    for e in exprs:
+        cls = e.get_class().get_name()
+        if cls == "MaterialExpressionPixelNormalWS":
+            return True
+        if cls == "MaterialExpressionFresnel":
+            owner = mat if isinstance(mat, unreal.Material) else None
+            ins = L.get_inputs_for_material_expression(owner, e) if owner else []
+            names = [str(n) for n in L.get_material_expression_input_names(e)]
+            if not owner or not any(s for n, s in zip(names, ins) if n == "Normal"):
+                return True
+        if isinstance(e, unreal.MaterialExpressionMaterialFunctionCall) and not str(e.get_editor_property("desc") or "").startswith(TAG_PREFIX):
+            f = e.get_editor_property("material_function")
+            if f and f.get_path_name() not in seen:
+                seen.add(f.get_path_name())
+                if _uses_pixel_normal(f, seen):
+                    return True
+    return False
+
+
+def collections_used(mat, _seen=None):
+    """Material Parameter Collections a graph references, every branch and called function included (the feature
+    functions themselves excluded). UE allows a material at most 2; the retrofit adds MPC_CDK_Weather."""
+    seen = _seen if _seen is not None else set()
+    found = set()
+    exprs = L.get_material_function_expressions(mat) if isinstance(mat, unreal.MaterialFunction) else L.get_material_expressions(mat)
+    for e in exprs:
+        if isinstance(e, unreal.MaterialExpressionCollectionParameter):
+            c = e.get_editor_property("collection")
+            if c:
+                found.add(c.get_path_name())
+        elif isinstance(e, unreal.MaterialExpressionMaterialFunctionCall) and not str(e.get_editor_property("desc") or "").startswith(TAG_PREFIX):
+            f = e.get_editor_property("material_function")
+            if f and f.get_path_name() not in seen:
+                seen.add(f.get_path_name())
+                found |= collections_used(f, seen)
+    return found
+
+
 def _function_pins(mf):
     """(inputs, outputs) pin names of a material function, in pin order."""
     ins, outs = [], []
@@ -621,12 +741,21 @@ def check(mat, feature):
         return False, "domain %s (only surface materials)" % info["domain"], info
     if info["blend_mode"] not in ("BLEND_OPAQUE", "BLEND_MASKED"):
         return False, "blend mode %s (retrofits are for opaque/masked surfaces)" % info["blend_mode"], info
-    if mat.get_editor_property("use_material_attributes"):
-        return False, "uses Material Attributes (not supported yet)", info
     shading = _enum(mat.get_editor_property("shading_model"))
     info["shading_model"] = shading
     if shading in ("MSM_UNLIT",):
         return False, "unlit", info
+    mpcs = collections_used(mat) - {unreal.load_asset(WEATHER_COLLECTION).get_path_name()}
+    info["parameter_collections"] = sorted(mpcs)
+    if len(mpcs) >= 2:
+        return False, "already references %d Material Parameter Collections (UE allows 2; the retrofit needs one)" % len(mpcs), info
+    info["normal_kept"] = _uses_pixel_normal(mat)   # its colour/specular read the pixel normal: Normal left as authored
+    if _uses_ma(mat):
+        info["material_attributes"] = True
+        if L.get_material_property_input_node(mat, MP_MA) is None:
+            return False, "Material Attributes pin not connected", info
+        info["routes"] = [{"property": p, "source": "MaterialAttributes", "source_output": p} for p in outs if p in PROPERTIES]
+        return True, "", info
     routes = []
     for pin in outs:
         prop = PROPERTIES.get(pin)
@@ -653,12 +782,21 @@ def inject(mat, feature):
     call.set_editor_property("desc", TAG_PREFIX + feature)
     if len(set(outs)) != len(outs) or len(set(ins)) != len(ins):
         raise RuntimeError("%s has duplicate pin names %s / %s — rebuild it" % (mf.get_path_name(), ins, outs))
+    if _uses_ma(mat):
+        _ensure_ma_adapter(mat, max(xs) + 400)
+        call.set_editor_property("material_expression_editor_x", max(xs) + 850)
+    keep_normal = _uses_pixel_normal(mat)   # read the normal, but leave the master's Normal as authored
     for pin in outs:
         prop = PROPERTIES.get(pin)
         if prop is None:
             continue
-        src = L.get_material_property_input_node(mat, prop)
-        out = L.get_material_property_input_node_output_name(mat, prop) if src else ""
+        if pin == "Normal" and keep_normal:
+            s = _prop_source(mat, pin)
+            if s and pin in ins:
+                L.connect_material_expressions(s[0], s[1], call, pin)
+            continue
+        s = _prop_source(mat, pin)
+        src, out = s if s else (None, "")
         consumer = None   # None = the material property; else (call, pin) of a CoDevKit call above us
         # Go underneath features that belong above this one (layer order: age below weather, so wet and snow cover
         # aged surfaces), regardless of which was applied first.
@@ -672,7 +810,7 @@ def inject(mat, feature):
         if consumer:
             L.connect_material_expressions(call, pin, consumer[0], consumer[1])
         else:
-            L.connect_material_property(call, pin, prop)
+            _prop_connect(mat, pin, call, pin)
     return call
 
 
@@ -700,9 +838,13 @@ def remove(mat, feature):
             if s:
                 source[str(name)] = s
         for pin, prop in PROPERTIES.items():
-            if L.get_material_property_input_node(mat, prop) == call:
+            cur = _prop_source(mat, pin)
+            if cur and cur[0] == call:
                 if pin in source:
-                    L.connect_material_property(source[pin][0], source[pin][1], prop)
+                    _prop_connect(mat, pin, source[pin][0], source[pin][1])
+                elif _uses_ma(mat):
+                    brk = _ma_adapter(mat)[0]
+                    L.connect_material_expressions(brk, pin, _ma_adapter(mat)[1], pin)
                 else:
                     L.disconnect_material_property(mat, prop)
         for other in _tagged_calls(mat):          # calls this one fed (it was inserted beneath them)
@@ -713,6 +855,8 @@ def remove(mat, feature):
                     L.connect_material_expressions(source[str(name)][0], source[str(name)][1], other, str(name))
         L.delete_material_expression(mat, call)
         removed += 1
+    if removed and _uses_ma(mat) and not _tagged_calls(mat):
+        _drop_ma_adapter(mat)      # last feature gone: the master is exactly as it was
     return removed
 
 

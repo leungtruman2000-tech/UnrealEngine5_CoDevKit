@@ -2,6 +2,34 @@
 
 All notable changes to CoDevKit. Versions follow `MAJOR.MINOR.PATCH`; pre-1.0 minors may break APIs.
 
+## [0.14.0] — 2026-11-29 — Retrofit for Material Attributes and landscape masters
+
+### Added
+- **Material Attributes masters** (incl. landscape masters) can be retrofitted. CoDevKit inserts a tagged
+  Break → Make Material Attributes adapter in front of the MaterialAttributes pin (every attribute passed through)
+  and injects into the Make node's inputs exactly as it does into property pins; removing the last feature removes
+  the adapter (verified: node count and pin source back to the original on both Medieval masters). Medieval:
+  `M_Master_MM_Landscape` (the ground) and `M_Vertex_Paint` (26 building instances) now take weather and age.
+- `UCoDevKitEditorLibrary::GetMaterialCompileErrors` — compile a material and return its errors (needs an editor
+  with a renderer). Used to verify every retrofitted master: all 16 compile.
+
+### Fixed
+- A retrofit could make a master fail to compile — and render the default material in game — when the master's
+  colour/specular reads the pixel normal (PixelNormalWS, or a Fresnel inside a layer function): the retrofit's Normal
+  output depends on base colour, so Normal would depend on itself (`Invalid node PixelNormalWS used for Normal
+  input`, found on Medieval's `M_Vertex_Paint`). Such masters are detected (graph and called functions, recursively);
+  the retrofit then reads the normal but leaves the Normal pin as authored (snow/dust don't soften normals there;
+  everything else applies).
+- A retrofit could push a master over UE's limit of **2 Material Parameter Collections** per material (the retrofit
+  uses one): `M_Master_Trunk`'s wind branch already used two, so cedar-trunk instances with wind on failed to compile
+  (the master's default permutation compiled, hiding it). `check()` now counts the collections a master references —
+  every branch and called function — and skips masters already at two, with the reason. Trunk reverted; every other
+  retrofitted master uses at most one other collection. Final Medieval renders: no material warnings in the log.
+
+### Docs
+- README: what it does up front, improvement charts (Hong Kong render thread and texture memory, CyberPunk GPU),
+  a Hong Kong weather/age grid, test-environment credits with Fab links.
+
 ## [0.13.1] — 2026-11-29 — Material correctness in game
 
 ### Fixed
