@@ -19,6 +19,10 @@ FIX_NAMES = {
     "texture_max_size": "Fit texture memory to budget",
     "material_overrides": "Child masters for material overrides",
     "nanite_translucent": "Translucent materials on Nanite meshes",
+    "lights": "Light mobility and draw distances",
+    "legacy_lighting": "Remove baked-lighting volumes",
+    "decals": "Fade out decals that never fade",
+    "foliage": "Foliage cull, shadow, wind and collision settings",
 }
 # Fixes where the right answer is an art call: the confirmation offers these choices (first = recommended).
 FIX_CHOICES = {
@@ -29,7 +33,8 @@ FIX_CHOICES = {
 }
 # Fixes that change the level are written to a copy (<Map>_CDK) which then stays open; asset fixes change shared
 # assets in place (backed up, revertible from their report).
-LEVEL_FIXES = {"instancing", "empty_actors"}
+LEVEL_FIXES = {"instancing", "empty_actors", "lights", "legacy_lighting", "decals"}
+SCENE_STEPS = ("lights", "legacy_lighting", "decals")
 
 
 def _b64(obj):
@@ -143,8 +148,12 @@ def fix_info(fix_id):
         import unreal
         exists = target != level and unreal.EditorAssetLibrary.does_asset_exist(target)
         where = ("The level is changed in place (it is already a CoDevKit copy)." if target == level else
-                 "The result is saved as a copy, %s, which stays open; the original level is not modified.%s" % (
+                 "The level and its sublevels are copied to %s (save your changes first); the fix is applied and saved "
+                 "there and the copy stays open. The original files are not modified.%s" % (
                      target.rsplit("/", 1)[-1], "\nAn existing copy with that name will be REPLACED." if exists else ""))
+    elif fix_id == "foliage":
+        where = ("The foliage type assets are changed in place (backed up; Undo restores them). This level's foliage is "
+                 "refreshed now: save the level to keep it. Other levels using these types: run this fix there too.")
     else:
         where = "Shared assets are changed in place; every file is backed up first and Undo restores it exactly."
     choices = FIX_CHOICES.get(fix_id, [])
@@ -173,6 +182,26 @@ def _plan_rows(fix_id, r):
             rows.append({"severity": "info", "rule": "empty_actors", "name": "%d actors" % empty["empty_actors"], "path": "",
                          "detail": ", ".join(empty.get("examples", [])[:8]), "title": "Remove empty actors",
                          "why": empty.get("note", ""), "fix": "", "auto_fix": fix_id})
+        for key in SCENE_STEPS:
+            step = r["steps"].get(key)
+            if not step:
+                continue
+            for c in step["changes"]:
+                rows.append({"severity": "info", "rule": key, "name": c["actor"], "path": "",
+                             "detail": "%s: %s" % (c["component"], ", ".join("%s %s → %s" % (k, c["was"].get(k, ""), v)
+                                                                            for k, v in c["set"].items())),
+                             "title": FIX_NAMES[key], "why": "", "fix": "", "auto_fix": fix_id})
+            for s in step.get("skipped", []):
+                rows.append({"severity": "note", "rule": key, "name": "skipped", "path": "", "detail": s,
+                             "title": FIX_NAMES[key], "why": "", "fix": "", "auto_fix": fix_id})
+    elif fix_id == "foliage":
+        from .fix_foliage import describe
+        for c in r["changes"]:
+            rows.append({"severity": "note" if c.get("skipped") else "info", "rule": "foliage",
+                         "name": c["type"].rsplit("/", 1)[-1].split(".")[0], "path": c["type"].split(".", 1)[0],
+                         "detail": "%s instances, %s cm: %s" % (format(c["instances"], ","), c.get("radius", ""),
+                                                                 c.get("skipped") or describe(c)),
+                         "title": FIX_NAMES[fix_id], "why": "", "fix": "", "auto_fix": fix_id})
     elif fix_id == "texture_max_size":
         for c in r["changes"]:
             what = ", ".join("%s → %s" % (k, v) for k, v in c["set"].items()) or c.get("kept", "")
@@ -208,6 +237,12 @@ def _fix_summary(fix_id, r, dry_run):
             parts.append("%s actors → %s instanced components" % (format(inst.get("instanced_actors", 0), ","), inst.get("groups", 0)))
         if empty:
             parts.append("%d empty actors removed%s" % (empty.get("empty_actors", 0), " (more once instanced)" if dry_run and inst else ""))
+        lights = r["steps"].get("lights")
+        if lights:
+            parts.append("%d lights → Movable, draw distance on %d" % (lights["movable"], lights["draw_distance"]))
+        for key in ("legacy_lighting", "decals"):
+            if r["steps"].get(key):
+                parts.append("%d %s" % (r["steps"][key]["changed"], "volumes removed" if key == "legacy_lighting" else "decals fade"))
         tail = "" if dry_run else " · saved as %s" % (r.get("saved") or "").rsplit("/", 1)[-1]
         return "%s — %s: %s%s" % (verb, FIX_NAMES[fix_id], "; ".join(parts) or "nothing to do", tail)
     if fix_id == "texture_max_size":
@@ -217,6 +252,11 @@ def _fix_summary(fix_id, r, dry_run):
     if fix_id == "nanite_translucent":
         n = sum(1 for c in r["changes"] if c.get("set"))
         return "%s — %s: %s on %d asset(s)" % (verb, FIX_NAMES[fix_id], r["option_text"], n)
+    if fix_id == "foliage":
+        t = r["totals"]
+        return "%s — %s: %d foliage types (%s instances)%s" % (verb, FIX_NAMES[fix_id], t["changed_types"],
+                                                              format(t["changed_instances"], ","),
+                                                              "" if dry_run else " · save the level to keep its refreshed foliage")
     groups = [g for g in r["groups"] if not g.get("skipped")]
     return "%s — %s: %d instances → %d child master(s)" % (verb, FIX_NAMES[fix_id], sum(len(g["instances"]) for g in groups), len(groups))
 
@@ -225,7 +265,10 @@ def _changed(fix_id, r):
     if fix_id in LEVEL_FIXES:
         inst = r["steps"].get("instancing") or {}
         empty = r["steps"].get("empty_actors") or {}
-        return bool(inst.get("instanced_actors") or empty.get("empty_actors"))
+        return bool(inst.get("instanced_actors") or empty.get("empty_actors")
+                    or any((r["steps"].get(k) or {}).get("changed") for k in SCENE_STEPS))
+    if fix_id == "foliage":
+        return bool(r["totals"].get("changed_types"))
     if fix_id == "material_overrides":
         return any(g.get("changed") for g in r["groups"])
     return any(c.get("set") for c in r["changes"])
@@ -239,15 +282,13 @@ def _run_fix(fix_id, dry_run, option=None):
     level = _open_level()
     if fix_id in LEVEL_FIXES:
         target = _level_target(level)
-        r = fix.run(fix_id, map_path=None, out_map=None if target == level else target, dry_run=dry_run,
-                    overwrite=True, label="panel_" + fix_id)
-        if not dry_run and target != level and r.get("saved"):
-            # save_map wrote the copy but the fixed content is still in the original level in memory: mark it clean
-            # (so nothing can save it over the original) and open the copy, where the fixed content now lives.
-            world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
-            unreal.CoDevKitEditorLibrary.clear_package_dirty_flag(world)
-            unreal.EditorLoadingAndSavingUtils.load_map(target)
-        return r
+        # A real apply first copies the level and its sublevels to <name>_CDK and opens the copy; the fix then runs and
+        # is saved there, so the original files are never written.
+        return fix.run(fix_id, map_path=None, out_map=None if target == level else target, dry_run=dry_run,
+                       overwrite=True, label="panel_" + fix_id)
+    if fix_id == "foliage":
+        from . import fix_foliage
+        return fix_foliage.run(None, dry_run=dry_run, label="panel_" + fix_id)
     mod = fix_textures if fix_id == "texture_max_size" else fix_overrides
     return mod.run(None, dry_run=dry_run, label="panel_" + fix_id)
 
@@ -326,8 +367,9 @@ def undo_last():
         else:
             msg = "Undo — this fix changed a CoDevKit copy in place; use Edit › Undo History, or reopen the original level."
     else:
-        from . import fix_nanite
-        mod = {"texture_max_size": fix_textures, "nanite_translucent": fix_nanite}.get(last["fix"], fix_overrides)
+        from . import fix_foliage, fix_nanite
+        mod = {"texture_max_size": fix_textures, "nanite_translucent": fix_nanite,
+               "foliage": fix_foliage}.get(last["fix"], fix_overrides)
         with unreal.ScopedSlowTask(1, "CoDevKit: undoing %s…" % FIX_NAMES[last["fix"]]) as task:
             task.make_dialog()
             mod.revert(last["report"], dry_run=False)

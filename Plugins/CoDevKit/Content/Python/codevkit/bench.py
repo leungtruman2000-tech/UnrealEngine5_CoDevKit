@@ -44,6 +44,67 @@ def add_camera(shot_name, location, rotation, focal_length=24.0, tag=DEFAULT_TAG
     return cam
 
 
+def plan_auto_cameras(max_shots=4, tag=DEFAULT_TAG, eye_height=170.0):
+    """Shots for a level that has none yet, as ``[(name, location, rotation, source)]`` (nothing is spawned).
+
+    * Existing camera actors the level's authors placed (their showcase views) are reused first, in label order.
+    * Otherwise, from the bounds of the level's static geometry: one aerial view over a corner looking at the centre
+      (worst case: everything in view), then ground-level views at eye height from points around the centre, looking
+      across it. Ground points are found by tracing down onto the geometry, so they're repeatable.
+    Apply the same plan to the original and the fixed copy (:func:`add_cameras`) so both are measured identically.
+    """
+    import math
+    actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+    if find_cameras(tag):
+        return []
+    authored = sorted([a for a in actors if isinstance(a, unreal.CameraActor)], key=lambda a: a.get_actor_label())
+    plan = []
+    for i, cam in enumerate(authored[:max_shots]):
+        comp = cam.get_component_by_class(unreal.CameraComponent) or cam.root_component
+        plan.append(("%02d_%s" % (i + 1, cam.get_actor_label().replace(" ", "")), comp.get_world_location(),
+                     comp.get_world_rotation(), "authored camera " + cam.get_actor_label()))
+    if plan:
+        return plan
+
+    pts = [a.get_actor_location() for a in actors if isinstance(a, unreal.StaticMeshActor)] or \
+          [a.get_actor_location() for a in actors]
+    xs, ys, zs = sorted(p.x for p in pts), sorted(p.y for p in pts), sorted(p.z for p in pts)
+    q = lambda v, f: v[int((len(v) - 1) * f)]   # percentiles: ignore far-out stragglers (sky domes, kill planes)
+    lo, hi = unreal.Vector(q(xs, .05), q(ys, .05), q(zs, .05)), unreal.Vector(q(xs, .95), q(ys, .95), q(zs, .95))
+    centre = unreal.Vector((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2)
+    size = max(hi.x - lo.x, hi.y - lo.y, 1000.0)
+
+    def look(frm, to):
+        d = to - frm
+        yaw = math.degrees(math.atan2(d.y, d.x))
+        pitch = math.degrees(math.atan2(d.z, math.hypot(d.x, d.y)))
+        return unreal.Rotator(0.0, pitch, yaw)    # (roll, pitch, yaw)
+
+    aerial = unreal.Vector(lo.x, lo.y, hi.z + size * 0.35)
+    plan.append(("01_Aerial", aerial, look(aerial, centre), "auto: aerial over the level bounds"))
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    ring = [(0.0, 0.0), (0.25, 0.0), (-0.25, 0.15), (0.0, -0.25), (0.2, 0.25)]
+    for dx, dy in ring:
+        if len(plan) >= max_shots:
+            break
+        top = unreal.Vector(centre.x + dx * size, centre.y + dy * size, hi.z + 5000)
+        hit = unreal.SystemLibrary.line_trace_single(world, top, top - unreal.Vector(0, 0, 200000),
+                                                     unreal.TraceTypeQuery.ECC_VISIBILITY, False, [],
+                                                     unreal.DrawDebugTrace.NONE, True)
+        p = [v for v in hit.to_tuple() if isinstance(v, unreal.Vector)] if hit else []
+        ground = p[0] if p else unreal.Vector(top.x, top.y, lo.z)   # no collision: fall back to the low bound
+        eye = ground + unreal.Vector(0, 0, eye_height)
+        target = unreal.Vector(centre.x - dx * size, centre.y - dy * size, eye.z) if (dx or dy) else \
+            unreal.Vector(centre.x + size * 0.3, centre.y + size * 0.1, eye.z)
+        plan.append(("%02d_Ground%d" % (len(plan) + 1, len(plan)), eye, look(eye, target), "auto: ground level"))
+    return plan
+
+
+def add_cameras(plan, tag=DEFAULT_TAG):
+    """Spawn the shots of :func:`plan_auto_cameras` (or any ``[(name, location, rotation, ...)]``) in the open level."""
+    return [add_camera(p[0], p[1], p[2], tag=tag) for p in plan]
+
+
 def pilot(shot_name, tag=DEFAULT_TAG):
     """Look through a benchmark camera in the level viewport (game view on, 100% screen percentage).
 

@@ -12,6 +12,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "InstancedFoliageActor.h"
 #include "ScopedTransaction.h"
 #include "Subsystems/EditorActorSubsystem.h"
 #include "UObject/UnrealType.h"
@@ -245,6 +246,16 @@ FString UCoDevKitInstancing::InstanceRepeatedMeshes(const FCoDevKitInstancingOpt
 			ISM->RegisterComponent();
 			ISM->AddInstances(Group.Transforms, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ true, /*bUpdateNavigation*/ false);
 			++CreatedComponents;
+			// Foliage painted onto these actors is based on their components; deleting the actors would delete that
+			// foliage too (the foliage actor follows its bases). Re-base it on the instanced component first.
+			for (AActor* Source : Group.Actors)
+			{
+				AStaticMeshActor* SMA = Cast<AStaticMeshActor>(Source);
+				if (UStaticMeshComponent* SourceComp = SMA ? SMA->GetStaticMeshComponent() : nullptr)
+				{
+					AInstancedFoliageActor::MoveInstancesToNewComponent(World, SourceComp, ISM);
+				}
+			}
 			ToDestroy.Append(Group.Actors);
 		}
 

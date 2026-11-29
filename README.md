@@ -4,7 +4,9 @@
 performance budget, fix what's over it safely, prove the result with numbers that survive machine noise, and add
 shared material features (weather, ageing) to their existing materials, without rebuilding their art.
 
-Built and tested on a real third-party environment: *Abandoned Hong Kong* (Fab, 76,316 actors).
+Built and tested on real third-party environments: *Abandoned Hong Kong* (Fab, 76,316 actors), then four more
+levels chosen for problems Hong Kong didn't have — a night city full of lights, Blueprint buildings full of
+decals, painted and procedural foliage, streaming sublevels.
 
 ![Hero Street benchmark camera](Docs/Report/img/hero.jpg)
 
@@ -24,12 +26,25 @@ The weather function itself measures as free; making surfaces glossy pushes them
 One global "wet roughness" value controls it: at Epic, gloss 0.08 costs +1.0–1.4 ms, and 0.45 gives 0.9–1.5 ms of
 that back.
 
+## Results on four more levels (0.13)
+
+| Level | Main problem found | Fix | Measured (interleaved, paired) |
+|---|---|---|---|
+| CyberPunk City | 123 "static" lights never baked (static lighting off), 119 without draw distance, 56 shadowed | `lights` | GPU **−6.7 % to −23.3 %**, 16 better / 0 worse |
+| Abandoned City | 2,737 loose mesh actors; 5 Cascade smoke emitters | `instancing`, `foliage` | render −1.7 % to −11.3 %, 7 better / 0 worse; **smoke = up to 20 ms GPU** (show-flag A/B) |
+| Medieval | 591 decals in Blueprints; 43k foliage instances never culled | `foliage` | no significant change at the authors' cameras |
+| Tropical Rainforest | 765 of 766 actors in streaming sublevels; 489k foliage instances | `instancing`, `foliage` | no significant change |
+
+The new levels also broke the tool in three silent ways, now fixed: instancing deleted foliage painted on the
+replaced actors, level fixes lost changes made in streaming sublevels, and Blueprint dynamic materials crashed the
+audit. Write-up: [Docs/CaseStudies/DemoLevels_LightingDecalsFoliage.md](Docs/CaseStudies/DemoLevels_LightingDecalsFoliage.md).
+
 ## What it does
 
 | | |
 |---|---|
-| **Audit** | 15 budget rules over a level and the assets it uses (actors, primitives, Nanite materials, texture size and memory, material overrides…): HTML / Markdown / JSON, headless in seconds |
-| **Fix** | Instancing of repeated meshes, empty-actor cleanup, texture memory fit-to-budget (least-visible maps first), material overrides → child masters, translucent-on-Nanite. Dry run, backups, exact undo |
+| **Audit** | 33 budget rules over a level and the assets it uses: actors, primitives, Nanite materials, texture size and memory, material overrides, **lights** (unbaked static lights, shadowed/overlapping lights, draw distances), **decals**, **foliage** (cull, shadows, wind, collision per foliage type), **particles**, legacy actors. Reads the project's renderer settings. HTML / Markdown / JSON, headless in seconds |
+| **Fix** | Instancing of repeated meshes (keeps painted foliage), empty-actor cleanup, light mobility + draw distances, baked-lighting leftovers, decal fade, foliage type settings, texture memory fit-to-budget, material overrides → child masters, translucent-on-Nanite. Dry run, backups, exact undo; level fixes copy sublevels too |
 | **Benchmark & Compare** | Standalone game through fixed cameras: thread / GPU-pass / memory timings per quality tier. Interleaved A/B runs and a paired significance rule validated with A/A tests; preflight blocks busy or throttled machines |
 | **Retrofit** | Injects material functions into existing masters: **weather** (wetness, puddles, rain ripples, snow that builds up, a rain mask so sheltered spots stay dry, rain that soaks and dries) and **age** (saturation-aware sun fade, grime, streaks, moss, rust on rough metal, dust, ash). Quality tiers; one controller actor |
 | **Pipeline** | The same rules as Unreal **Data Validation** on save, two editor panels (Audit & Fix, Retrofit with live controls), and `RunCI.ps1` with JUnit output for build machines |
@@ -58,8 +73,8 @@ scripts. Python Editor Script Plugin, Editor Scripting Utilities and Data Valida
    Plugins\CoDevKit\Scripts\RunCI.ps1        -Project Game.uproject -Maps /Game/Maps/City
    ```
 
-The Hong Kong environment is a paid Fab asset and isn't included; the screenshots are renders of it made while testing
-the tool. Any UE5 level works as a test case.
+The test environments are paid Fab / Marketplace assets and aren't included; the screenshots are renders made while
+testing the tool. Any UE5 level works as a test case.
 
 ## Repository
 
@@ -70,7 +85,7 @@ the tool. Any UE5 level works as a test case.
 | `Plugins/CoDevKit/CHANGELOG.md` | Every version, what was verified, and what broke along the way |
 | `Plugins/CoDevKitMCP/` | Optional bridge so an AI agent can drive the same APIs in a live editor (Unreal MCP) |
 | `Docs/Overview.md` | Why the tool is built this way: runtime vs static analysis, the measurement method, the plan |
-| `Docs/CaseStudies/` | The Hong Kong numbers, step by step |
+| `Docs/CaseStudies/` | The Hong Kong numbers step by step; the four 0.13 levels (lighting, decals, foliage) |
 | `Docs/Report/index.html` | One-page visual report (open locally) |
 
 ## How it's built

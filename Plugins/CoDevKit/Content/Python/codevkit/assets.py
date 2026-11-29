@@ -15,11 +15,14 @@ import unreal
 
 
 def uasset_path(asset_path):
-    """Disk path of a /Game asset's .uasset, or None for engine/plugin content."""
+    """Disk path of a /Game asset's .uasset (or a level's .umap), or None for engine/plugin content."""
     pkg = asset_path.split(".", 1)[0]
     if not pkg.startswith("/Game/"):
         return None
-    return os.path.normpath(os.path.join(unreal.Paths.project_content_dir(), pkg[len("/Game/"):] + ".uasset"))
+    base = os.path.normpath(os.path.join(unreal.Paths.project_content_dir(), pkg[len("/Game/"):]))
+    if not os.path.isfile(base + ".uasset") and os.path.isfile(base + ".umap"):
+        return base + ".umap"
+    return base + ".uasset"
 
 
 class Backup(object):

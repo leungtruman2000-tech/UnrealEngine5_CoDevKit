@@ -71,12 +71,41 @@ Each finding:
 | `textures.max_size` | warning | `max` 2048, `allow_patterns` | Textures above the size cap (after Max Texture Size / LOD bias); estimated saving |
 | `textures.non_streaming` | error | `min_size` 256 | Textures that can't stream: Never Stream, non-power-of-two, no mips |
 | `textures.non_power_of_two` | warning | — | Non-power-of-two textures |
-| `textures.memory_total` | error | `max_mb` 512 | Estimated full-res memory of the textures the level uses, by LOD group |
+| `textures.memory_total` | error | `max_mb` 512 | Estimated full-res memory of the textures the level uses (meshes, decals, landscape), by LOD group |
+
+### Lighting, decals, foliage, scene (v0.13, `audit/rules_scene.py`)
+
+| Rule id | Default | Thresholds | Checks | Auto fix |
+|---|---|---|---|---|
+| `lights.unbaked_static` | warning | — | Static/Stationary lights in a project with `r.AllowStaticLighting=False`: never baked, rendered as Movable | `lights` |
+| `lights.shadowed_local` | warning | `max` 32 | Shadow-casting point/spot/rect lights that render dynamically | — |
+| `lights.shadow_overlap` | warning | `max` 4 | Most shadowed lights whose radius reaches one spot (sampled at every light) | — |
+| `lights.no_draw_distance` | warning | `min_lights` 16 | Local lights without Max Draw Distance, in levels with at least N of them | `lights` |
+| `lights.large_radius` | warning | `max_radius` 3000 | Local lights with a huge attenuation radius | — |
+| `lights.volumetric_shadowed` | warning | `max` 8 | Shadowed lights scattering into volumetric fog (only if the height fog has it on) | — |
+| `decals.count` | warning | `max` 300 | Visible decal components, by owner class (Blueprint decals included) | — |
+| `decals.large_projection` | warning | `max_extent` 1000 | Decal boxes over 20 m | — |
+| `decals.no_fade` | warning | — | Fade Screen Size 0 (never culled by size) | `decals` |
+| `foliage.no_cull_distance` | warning | `fix.foliage` | Foliage types with End Cull Distance 0 that the fix would cap (size-based) | `foliage` |
+| `foliage.small_shadow_casters` | warning | `fix.foliage` | Small, numerous types casting shadows | `foliage` |
+| `foliage.wpo_no_disable_distance` | warning | `fix.foliage` | Types whose material has WPO (wind) and no WPO disable distance | `foliage` |
+| `foliage.small_collision` | warning | `fix.foliage` | Small, numerous types with collision | `foliage` |
+| `foliage.instance_count` | warning | `max` 500,000 | Foliage instances loaded with the level | — |
+| `fx.cascade_emitters` | warning | — | Legacy Cascade particle systems, by template (cost = overdraw: measure with `-AltExtra "ShowFlag.Particles 0"`) | — |
+| `scene.legacy_actors` | warning | — | Lightmass volumes without static lighting, AtmosphericFog, BSP brushes, reflection captures under Lumen | `legacy_lighting` |
+| `scene.landscape_no_material` | error | — | Landscapes with no material | — |
+| `scene.unbound_post_process` | warning | — | More than one unbound post-process volume | — |
+
+Foliage is read per **foliage type** (C++ `DescribeFoliage`), not per component: the type owns the settings and the
+fix changes the type. The foliage rules call the same `foliage_plan()` as the fix, so the audit lists exactly what
+the fix would change (thresholds live in the budget's `fix.foliage`). Lighting rules read the project's renderer
+settings (`r.AllowStaticLighting`, Lumen, VSM) — a Static light means something different in a Lumen project.
 
 ### What "used by the level" means
 
 Meshes: every StaticMesh on a StaticMeshComponent or ISM in the level. Materials: mesh slot materials plus
-component overrides, and their parent chains. Textures: what each *referenced* material renders with — an
+component overrides, decal materials and landscape materials, and their parent chains (dynamic material
+instances made by Blueprints count as their parent asset). Textures: what each *referenced* material renders with — an
 instance's texture parameter values plus textures its base samples directly. Base-material parameter
 defaults that every instance overrides are **not** counted. Textures elsewhere in the project are out of
 scope for a level audit, which is why it reports fewer problems than a raw `ListTextures` dump.
@@ -101,6 +130,7 @@ mostly small UI/plugin textures).
 ## Adding a rule
 
 1. Gather any new facts in `codevkit/audit/collect.py` (rules must not call the engine).
-2. Write `fn(data, cfg) -> [finding(...)]` in `codevkit/audit/rules.py` and register it in `RULES`.
+2. Write `fn(data, cfg) -> [finding(...)]` in `codevkit/audit/rules.py` (or `rules_scene.py` for lighting /
+   decals / foliage / scene) and register it in that module's `RULES`.
 3. Add its defaults (with `why`) to `Budgets/Default.json`.
 4. Document it in the table above.

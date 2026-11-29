@@ -83,15 +83,71 @@ else — non-Nanite meshes, or Nanite meshes with a translucent material that fa
 - Per-instance data the source actors didn't have (custom primitive data) isn't created; actors that differ in it
   aren't detected (CoDevKit compares component properties, not per-primitive custom data).
 - World Partition levels: grouping is per level today; per-WP-cell grouping is planned.
+- **Foliage painted on the replaced actors is kept** (v0.13): before an actor is deleted its foliage is re-based onto
+  the instanced component (`AInstancedFoliageActor::MoveInstancesToNewComponent`). Before 0.13 the engine deleted
+  that foliage with its base actor — found on Abandoned City, where instancing silently removed 272 of 525 foliage
+  instances.
+
+### Levels with streaming sublevels (v0.13)
+
+A level fix applied to a copy copies **the persistent level and every streaming sublevel** (`<Sub>_CDK`, next to the
+copy), points the copy at the sublevel copies (C++ `RetargetStreamingLevels`), opens it, applies the fix there and
+saves every changed level. Only `*_CDK` levels are ever written; a change in any other level is listed under "not
+saved" in the report. Found on the Tropical Rainforest demo, whose persistent level holds 1 actor and whose 765 others
+live in two sublevels of the original pack: a "save as" of the persistent level alone would have lost the fix
+(or, saved, changed the pack's own sublevels). The open level must be saved before a fix copies it.
 
 ### `empty_actors` — remove empty actors
 
 Deletes actors whose only components are scene/billboard/arrow components and that have no attached children
 (import leftovers, old pivots). Grouping parents are kept until their children are gone.
 
+### `lights` — light mobility and draw distances (level fix)
+
+Two changes, both from the audit's lighting rules:
+
+- **Static / Stationary → Movable** when the project disables static lighting (`r.AllowStaticLighting=False`, the
+  Lumen default). Those lights are never baked and already render as Movable, so nothing changes on screen; the
+  level just stops hiding their cost. Lights with Static children attached are skipped (that would be a mobility
+  error). Lights whose Blueprint construction script sets their mobility revert on load — the audit after the fix
+  shows them; change the Blueprint.
+- **Max Draw Distance** on local lights that have none, in levels with at least `lights.no_draw_distance.min_lights`
+  local lights: `radius × draw_distance_per_radius` (8) clamped to 40–200 m, fading over the last 20%. Lights wider
+  than `skip_radius_above` (50 m) are key/fill lights and are left alone.
+
+### `legacy_lighting` — remove baked-lighting volumes (level fix)
+
+Deletes Lightmass Importance Volumes, Lightmass Portals / Character Indirect Detail Volumes and Precomputed
+Visibility Volumes when static lighting is disabled (they do nothing then). AtmosphericFog, BSP and reflection
+captures are reported by the audit but left for a person: they still render something.
+
+### `decals` — fade out decals that never fade (level fix)
+
+Sets Fade Screen Size (`fix.decals.fade_screen_size`, the engine default 0.01) on decals that have 0.
+
+### `foliage` — foliage type settings (asset fix)
+
+Changes the **foliage types** (where the settings live; the instance components copy them), using the same plan the
+`foliage.*` audit rules report:
+
+| Change | When | Value |
+|---|---|---|
+| End Cull Distance | type never culls | where its bounds shrink to `cull_at_pixels` (8) at 1080p / 90°: ≈ radius × 135, min 30 m; types that would exceed `max_cull_distance` (600 m: big trees) are left to HLOD |
+| Cast Shadow off | radius ≤ `small_radius` (80 cm) and ≥ 1,000 instances | grass, flowers, small debris |
+| WPO Disable Distance | material has WPO and no cut-off | half the cull distance (or 50 m if uncapped) |
+| NoCollision | radius ≤ `collision_radius` (80 cm) and ≥ 1,000 instances | small plants |
+
+Asset types are saved in place (backed up, revertible); **local** foliage types (stored inside the level's foliage
+actor) are changed in the level. The open level's foliage is refreshed at once and saved (headless) — the instance
+components keep their own copy of the settings, and a standalone game never re-syncs them. Other levels using the
+same types are **not** reliably updated: the engine re-syncs on editor load only when the level recorded the type's
+update GUID (the Medieval original kept its old values). Run the fix on each level that uses the types (it then only
+refreshes and saves them). The swap manifest includes the level files, so `-AltSwap` benchmarks work.
+`RunFix.ps1 -Fix foliage -Map <map> [-Apply]`, `-Revert <report.json> -Apply`.
+
 ### Asset fixes: changed in place, backed up, revertible
 
-The next two fixes change **shared assets** (textures, material instances), which every level uses, so they can't
+The texture, material and foliage fixes change **shared assets** (textures, material instances, foliage types), which every level uses, so they can't
 work on a map copy. Instead each apply backs up every `.uasset` it saves to `Saved/CoDevKit/Fix/Backup/<label>_<time>/`,
 writes a **swap manifest** there for interleaved benchmarks, and records every old value in its report:
 

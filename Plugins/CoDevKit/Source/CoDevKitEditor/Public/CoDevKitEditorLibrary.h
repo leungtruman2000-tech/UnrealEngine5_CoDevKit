@@ -84,4 +84,36 @@ public:
 	/** Names of a collection's scalar parameters followed by "|<guid>", for verification. */
 	UFUNCTION(BlueprintCallable, Category = "CoDevKit|Retrofit")
 	static TArray<FString> DescribeCollection(UMaterialParameterCollection* Collection);
+
+	/**
+	 * Describes the foliage of a world, one entry per foliage type per Instanced Foliage Actor, as a JSON array:
+	 * [{ "type", "is_asset", "mesh", "instances", "bounds_radius", "scale_max",
+	 *    "cull": [start, end], "cast_shadow", "wpo_disable_distance", "collision_profile", "collision_enabled",
+	 *    "materials": [...] }]
+	 * Foliage settings live on the foliage type (the component copies them), so fixes change the type.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CoDevKit|Audit")
+	static FString DescribeFoliage(UWorld* World);
+
+	/**
+	 * Set a foliage type's collision: a named profile (e.g. "NoCollision"), or — when Profile is "Custom"/None — only
+	 * the collision-enabled state (ECollisionEnabled value), keeping custom responses. Python can't reach FBodyInstance.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CoDevKit|Fix")
+	static bool SetFoliageTypeCollision(UObject* FoliageType, FName Profile, int32 CollisionEnabled);
+
+	/** Package names of the streaming sublevels a world references (loaded or not). */
+	UFUNCTION(BlueprintCallable, Category = "CoDevKit|Fix")
+	static TArray<FString> GetStreamingLevelPackages(UWorld* World);
+
+	/**
+	 * Point a world's streaming levels at other packages: OldPackages[i] -> NewPackages[i] (e.g. a level copy that
+	 * should stream copies of its sublevels, not the originals). Streaming settings are kept. Returns how many changed.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CoDevKit|Fix")
+	static int32 RetargetStreamingLevels(UWorld* World, const TArray<FString>& OldPackages, const TArray<FString>& NewPackages);
+
+	/** Push a foliage type's settings to its instance components in every Instanced Foliage Actor of World. */
+	UFUNCTION(BlueprintCallable, Category = "CoDevKit|Fix")
+	static int32 RefreshFoliageType(UWorld* World, UObject* FoliageType);
 };

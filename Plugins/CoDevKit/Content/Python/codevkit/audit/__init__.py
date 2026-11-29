@@ -22,7 +22,7 @@ SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
 def run(map_path=None, label="audit", budget_path=None, out_dir=None, write=True):
     import unreal
     from .. import budget as budget_mod, report
-    from . import collect, rules
+    from . import collect, rules, rules_scene
 
     started = time.time()
     budget, sources = budget_mod.load(extra_path=budget_path)
@@ -30,11 +30,13 @@ def run(map_path=None, label="audit", budget_path=None, out_dir=None, write=True
 
     findings = []
     skipped = []
-    for rule_id, fn in rules.RULES.items():
+    for rule_id, fn in list(rules.RULES.items()) + list(rules_scene.RULES.items()):
         cfg = budget_mod.rule(budget, rule_id)
         if cfg is None:
             skipped.append(rule_id)
             continue
+        if rule_id.startswith("foliage."):   # the foliage rules report exactly what the foliage fix would change
+            cfg = dict(cfg, _fix=budget.get("fix", {}).get("foliage", {}))
         try:
             findings.extend(fn(data, cfg))
         except Exception as e:  # a broken rule must not hide the others

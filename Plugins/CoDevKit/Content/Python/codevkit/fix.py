@@ -40,6 +40,80 @@ def _package(path):
     return path.split(".", 1)[0]
 
 
+def _sublevel_copy_path(sub_pkg, out_map):
+    return "%s/%s_CDK" % (out_map.rsplit("/", 1)[0], sub_pkg.rsplit("/", 1)[-1])
+
+
+def level_packages(world=None):
+    """Package names of every level loaded in the world (persistent first, then streaming sublevels)."""
+    world = world or _world()
+    return [l.get_outermost().get_name() for l in unreal.EditorLevelUtils.get_levels(world)]
+
+
+def make_level_copy(map_path, out_map, overwrite=False):
+    """Copy a level **and its streaming sublevels** (``<Sub>_CDK`` next to ``out_map``), point the copy at the
+    sublevel copies, and open it. Fixes then change only copies — a "save as" of the persistent level alone would
+    leave every actor in a sublevel unsaved (or, saved, change the partner's original sublevel)."""
+    eal = unreal.EditorAssetLibrary
+    if eal.does_asset_exist(out_map) and not overwrite:
+        raise RuntimeError("%s already exists (pass overwrite=True / --overwrite)" % out_map)
+    dirty = [str(p.get_name()) for p in (unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages() or [])]
+    if map_path in dirty:
+        raise RuntimeError("%s has unsaved changes: save it first (the copy is made from the saved files)" % map_path)
+    if not unreal.EditorLoadingAndSavingUtils.load_map(map_path):
+        raise RuntimeError("Could not load map " + map_path)
+    subs = [s for s in unreal.CoDevKitEditorLibrary.get_streaming_level_packages(_world()) if s]
+    copies = [_sublevel_copy_path(s, out_map) for s in subs]
+    unreal.EditorLoadingAndSavingUtils.new_blank_map(False)   # release the levels before duplicating them
+    for src, dst in [(map_path, out_map)] + list(zip(subs, copies)):
+        if eal.does_asset_exist(dst) and not eal.delete_asset(dst):
+            raise RuntimeError("Could not replace the existing copy %s (is it open or referenced?). Delete it in the "
+                               "Content Browser, or pass another out_map." % dst)
+        if not eal.duplicate_asset(src, dst):
+            raise RuntimeError("Could not copy %s to %s" % (src, dst))
+        if not eal.save_asset(dst, False):   # duplicate_asset only creates it in memory
+            raise RuntimeError("Could not save the copy " + dst)
+    unreal.EditorLoadingAndSavingUtils.load_map(out_map)
+    if subs:
+        unreal.CoDevKitEditorLibrary.retarget_streaming_levels(_world(), subs, copies)
+        unreal.EditorLoadingAndSavingUtils.save_map(_world(), out_map)
+        unreal.EditorLoadingAndSavingUtils.load_map(out_map)      # reopen: now streams the copies
+        loaded = set(level_packages())
+        missing = [c for c in copies if c not in loaded]
+        if missing:
+            raise RuntimeError("The copy %s doesn't load its sublevel copies %s; nothing was changed" % (out_map, missing))
+    return {"source": map_path, "copy": out_map, "sublevels": dict(zip(subs, copies))}
+
+
+def save_levels(target, allow_originals=False, backup=None):
+    """Save the open persistent level and every dirty sublevel. Unless ``allow_originals``, only CoDevKit copies
+    (``*_CDK``) are written; changes in any other level are reported, not saved. With ``allow_originals`` a
+    :class:`codevkit.assets.Backup` is required: every level file is copied before it is overwritten."""
+    if allow_originals and backup is None:
+        raise ValueError("save_levels(allow_originals=True) needs a backup")
+    world = _world()
+    if backup is not None:
+        for pkg in level_packages(world):
+            backup.save(pkg)
+    persistent = _package(world.get_path_name())
+    saved, refused = [], []
+    if not unreal.EditorLoadingAndSavingUtils.save_map(world, target):
+        raise RuntimeError("Saving %s failed" % target)
+    saved.append(target)
+    dirty = {str(p.get_name()): p for p in (unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages() or [])}
+    for level in unreal.EditorLevelUtils.get_levels(world):
+        pkg = level.get_outermost()
+        name = pkg.get_name()
+        if name in (persistent, target) or name not in dirty:
+            continue
+        if not allow_originals and not name.endswith("_CDK"):
+            refused.append(name)
+            continue
+        if unreal.EditorLoadingAndSavingUtils.save_packages([pkg], True):
+            saved.append(name)
+    return {"saved": saved, "not_saved": refused}
+
+
 def prepare_map(map_path, out_map=None, overwrite=False):
     """Load ``map_path``. With ``out_map`` the fixed level is later *saved as* ``out_map`` (the source is never
     saved), which also overwrites an existing copy cleanly — duplicating onto an existing map asset fails."""
@@ -96,6 +170,9 @@ def remove_empty_actors(budget, dry_run=True, max_examples=20):
 FIXES = {
     "instancing": "Instance repeated meshes, then remove grouping actors left empty",
     "empty_actors": "Remove empty actors",
+    "lights": "Light mobility to match the project (no baked lighting) and draw distances from radius",
+    "legacy_lighting": "Remove baked-lighting-only volumes (static lighting is disabled)",
+    "decals": "Fade out decals that never fade",
 }
 
 
@@ -105,14 +182,15 @@ def run(fix, map_path=None, out_map=None, dry_run=True, overwrite=False, label=N
         raise ValueError("Unknown fix %r; choose from %s" % (fix, ", ".join(FIXES)))
     started = time.time()
     budget, sources = budget_mod.load(extra_path=budget_path)
-    if map_path:
-        target = prepare_map(map_path, None if dry_run else out_map, overwrite)
+    source = map_path or _package(_world().get_path_name())
+    copy = None
+    if out_map and not dry_run and out_map != source:
+        copy = make_level_copy(source, out_map, overwrite)   # opens the copy (with copied sublevels)
+        target = out_map
     else:
-        target = _package(_world().get_path_name())
-        if out_map and not dry_run:
-            if unreal.EditorAssetLibrary.does_asset_exist(out_map) and not overwrite:
-                raise RuntimeError("%s already exists (pass overwrite=True / --overwrite)" % out_map)
-            target = out_map
+        if map_path:
+            prepare_map(map_path)
+        target = source
 
     actors_before = len(unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors())
     steps = {}
@@ -124,21 +202,24 @@ def run(fix, map_path=None, out_map=None, dry_run=True, overwrite=False, label=N
             steps["empty_actors"]["note"] = "counted before instancing; more grouping actors become empty once children are instanced"
     elif fix == "empty_actors":
         steps["empty_actors"] = remove_empty_actors(budget, dry_run)
+    else:
+        from . import fix_scene
+        steps[fix] = fix_scene.STEPS[fix](budget, dry_run)
     actors_after = len(unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors())
 
-    saved = None
+    saved, levels = None, None
     if not dry_run:
-        world = _world()
-        if unreal.EditorLoadingAndSavingUtils.save_map(world, target):
-            saved = target
-        else:
+        levels = save_levels(target)
+        saved = target if target in levels["saved"] else None
+        if not saved:
             raise RuntimeError("Fix applied but saving %s failed" % target)
 
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     result = {
         "schema": 1, "tool": "CoDevKit Fix", "fix": fix, "description": FIXES[fix],
         "label": label or fix, "timestamp": stamp, "dry_run": dry_run,
-        "source_map": map_path or target, "target_map": target, "saved": saved,
+        "source_map": source, "target_map": target, "saved": saved,
+        "level_copy": copy, "levels_saved": levels,
         "budget": {"sources": sources},
         "actors_before": actors_before, "actors_after": actors_after if not dry_run else None,
         "steps": steps, "duration_s": round(time.time() - started, 1),
@@ -160,6 +241,9 @@ def to_markdown(r):
            "| Source map | %s |" % r["source_map"],
            "| Target map | %s |" % r["target_map"],
            "| Saved | %s |" % (r["saved"] or "—"),
+           "| Sublevels copied | %s |" % (", ".join("%s → %s" % (a.rsplit("/", 1)[-1], b.rsplit("/", 1)[-1])
+                                                    for a, b in (r.get("level_copy") or {}).get("sublevels", {}).items()) or "—"),
+           "| Not saved (not a copy) | %s |" % (", ".join((r.get("levels_saved") or {}).get("not_saved", [])) or "—"),
            "| Actors before → after | %s → %s |" % (r["actors_before"], r["actors_after"] if r["actors_after"] is not None else "(dry run)"),
            "| Duration | %ss |\n" % r["duration_s"]]
     inst = r["steps"].get("instancing")
@@ -190,4 +274,24 @@ def to_markdown(r):
                                        " (%s)" % empty["note"] if empty.get("note") else ""))
         if empty.get("examples"):
             out.append("- Examples: %s" % ", ".join(empty["examples"]))
+    for key in ("lights", "legacy_lighting", "decals"):
+        step = r["steps"].get(key)
+        if not step:
+            continue
+        out.append("## %s\n" % FIXES[key])
+        out.append("- %s: **%d**" % ("Would change" if r["dry_run"] else "Changed", step["changed"]))
+        if key == "lights":
+            out.append("- Mobility → Movable: %d (static lighting %s) · draw distance set: %d of %d local lights%s" % (
+                step["movable"], "allowed" if step["static_lighting_allowed"] else "disabled", step["draw_distance"],
+                step["local_lights"], "" if step["distance_applied"] else " (below the rule's light count: not applied)"))
+        for s in step.get("skipped", [])[:30]:
+            out.append("- Skipped: %s" % s)
+        if step["changes"]:
+            out.append("\n| Actor | Component | Change |\n|---|---|---|")
+            for c in step["changes"][:200]:
+                out.append("| %s | %s | %s |" % (c["actor"], c["component"], ", ".join(
+                    "%s %s → %s" % (k, c["was"].get(k, ""), v) for k, v in c["set"].items())))
+            if step["changed"] > 200:
+                out.append("\n*… %d more in the JSON.*" % (step["changed"] - 200))
+        out.append("")
     return "\n".join(out) + "\n"

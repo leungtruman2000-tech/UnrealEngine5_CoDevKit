@@ -225,9 +225,14 @@ def instruction_count(data, cfg):
 
 def texture_samples(data, cfg):
     limit = cfg.get("max", 8)
-    items = [{"name": _short(p), "path": p, "detail": "%d texture sample nodes" % m["expressions"]["texture_samples"]}
-             for p, m in _bases(data).items()
-             if m.get("expressions", {}).get("texture_samples", 0) > limit]
+    land_limit = cfg.get("landscape_max", 24)   # landscape masters sample a set of maps per paint layer
+
+    def over(m):
+        n = m.get("expressions", {}).get("texture_samples", 0)
+        return n > (land_limit if m.get("used_on") == "landscape" else limit)
+    items = [{"name": _short(p), "path": p, "detail": "%d texture sample nodes%s" % (
+                m["expressions"]["texture_samples"], " (landscape, budget %d)" % land_limit if m.get("used_on") == "landscape" else "")}
+             for p, m in _bases(data).items() if over(m)]
     if not items:
         return []
     return [finding("materials.texture_samples", cfg,

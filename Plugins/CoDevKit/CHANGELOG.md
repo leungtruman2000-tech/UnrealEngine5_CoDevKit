@@ -2,6 +2,62 @@
 
 All notable changes to CoDevKit. Versions follow `MAJOR.MINOR.PATCH`; pre-1.0 minors may break APIs.
 
+## [0.13.0] — 2026-11-29 — Lighting, decals, foliage; four new test levels
+
+Tested on four more third-party levels (Abandoned City, Medieval, CyberPunk City, Tropical Rainforest), each with
+problems Hong Kong didn't have.
+
+### Added — audit (`audit/rules_scene.py`, 18 rules)
+- **Effects:** legacy Cascade particle systems (`fx.cascade_emitters`) — added after the benchmark found five smoke
+  emitters costing up to 20 ms GPU on Abandoned City (`ShowFlag.Particles 0` A/B: −77 % GPU at that camera).
+- **Lighting:** Static/Stationary lights in a project without baked lighting (they render as Movable), shadowed local
+  lights over budget, overlapping shadowed lights at one spot, missing max draw distance, huge radii, shadowed
+  volumetric lights (only when volumetric fog is on). Reads `r.AllowStaticLighting`, Lumen and VSM settings.
+- **Decals:** count (Blueprint-owned decals included), projection boxes over 20 m, decals that never fade.
+- **Foliage** (per foliage type, C++ `DescribeFoliage`): never culled, small shadow casters, wind (WPO) without a
+  disable distance, small types with collision, instance count.
+- **Scene:** Lightmass volumes without static lighting, deprecated AtmosphericFog, BSP brushes, reflection captures
+  under Lumen; landscapes without a material; several unbound post-process volumes.
+- Decal and landscape materials now count as used by the level (textures → memory, graphs → sampling rules);
+  landscape masters get their own texture-sample budget (`landscape_max` 24).
+
+### Added — fixes
+- `lights` (level): Static/Stationary → Movable when static lighting is disabled (no visual change); Max Draw
+  Distance + fade from each light's radius.
+- `legacy_lighting` (level): removes baked-lighting-only volumes when static lighting is disabled.
+- `decals` (level): Fade Screen Size on decals that never fade.
+- `foliage` (asset): end cull distance from screen size (~8 px at 1080p), shadows off and NoCollision on small
+  numerous types, WPO disable distance — on the **foliage types** (asset or local), backed up, revertible; the level's
+  foliage is refreshed and saved. Same plan as the audit rules.
+- All in the panel (Preview / Apply / Undo), `RunFix.ps1` and the CLI.
+- `bench.plan_auto_cameras` / `add_cameras`: benchmark shots for a level without any — the authors' cameras if
+  there are some, otherwise an aerial and ground-level views from the level bounds.
+
+### Fixed
+- **Instancing deleted painted foliage.** Foliage instances based on a replaced StaticMeshActor were deleted with
+  it (Abandoned City: 272 of 525 instances). They're now re-based onto the instanced component first.
+- **Level fixes lost changes in streaming sublevels.** "Save as" of the persistent level only wrote the persistent
+  level (Rainforest: 1 actor there, 765 in two sublevels of the pack). A level fix now copies the level *and* its
+  sublevels (`<Sub>_CDK`), retargets the copy's streaming levels (C++ `RetargetStreamingLevels`), and saves only
+  `_CDK` levels; anything else is reported as not saved.
+- Dynamic material instances from Blueprints (flickering lights) crashed the audit (transient objects reloaded by
+  path); they now count as their parent asset.
+- Saving levels in place (foliage fix and its revert) always backs up every level file first. Found the hard way:
+  an earlier revert re-saved the Rainforest pack's `TropicalRainforestBiome_Procedural` sublevel without a backup
+  (content unchanged: the types had just been restored).
+
+### Verified (headless, interleaved benchmarks, 3 pairs) — `Docs/CaseStudies/DemoLevels_LightingDecalsFoliage.md`
+- CyberPunk `lights`: 16 better / 0 worse; GPU −6.7…−23.3 % (shadow projection 2.0 → 0.55 ms at the aerial view).
+- Abandoned City `instancing`+`foliage`: 7 better / 0 worse; render −1.7…−11.3 %; all 525 foliage instances kept.
+- Medieval / Rainforest `foliage` (+ instancing): no significant change at the authors' cameras (reported as such).
+- Foliage revert restores every type exactly (13 + 4 types).
+- Not yet verified in the live editor panel (Preview / Apply / Undo of the new fixes).
+
+### Known limits
+- Lights whose Blueprint construction script sets their mobility revert on load (CyberPunk: 3 flicker lights); the
+  audit after the fix lists them — change the Blueprint.
+- Shadowed-light count/overlap, large decal boxes, BSP and AtmosphericFog are reported, not fixed: they're art calls.
+
 ## [0.12.0] — 2026-11-28 — Retrofit in the editor
 
 ### Added

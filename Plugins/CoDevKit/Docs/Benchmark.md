@@ -51,6 +51,29 @@ codevkit.bench.screenshot("01_HeroStreet", "D:/tmp/hero.png")
 `add_camera` uses a 24 mm CineCamera with focus disabled, labels it `BENCH_<ShotName>`, and puts it in the
 `_Benchmark` outliner folder. Remember to **save the level**. (Note `unreal.Rotator(roll, pitch, yaw)` argument order.)
 
+A first pass on a level nobody has set up yet (0.13):
+
+```python
+plan = codevkit.bench.plan_auto_cameras(max_shots=4)   # nothing spawned yet; [] if the level already has shots
+codevkit.bench.add_cameras(plan)                       # then save; apply the plan *before* making the _CDK copy
+```
+
+It reuses the authors' camera actors (their showcase views) if the level has any, otherwise places an aerial view
+over the level bounds plus ground-level views at eye height (traced onto the geometry). Replace them with deliberate
+shots (table above) once you know the level.
+
+### Attributing a pass: show-flag A/B
+
+When the per-pass table points at a category (e.g. Translucency), confirm what's in it with an interleaved run on the
+same map where only a show flag differs:
+
+```powershell
+RunBenchmark.ps1 -Project <p> -Map <map> -Label fx_on -AltLabel fx_off -AltExtra "ShowFlag.Particles 0" -Repeat 3
+```
+
+On Abandoned City this showed five Cascade smoke emitters costing 26.8 → 6.1 ms GPU at one camera (−77 %). Other
+useful flags: `ShowFlag.Decals 0`, `ShowFlag.InstancedFoliage 0`, `ShowFlag.Translucency 0`, `ShowFlag.DynamicShadows 0`.
+
 ## 2. Run
 
 ```powershell

@@ -17,6 +17,20 @@
 
 	"fix": {
 		"instancing": { "cell_size": 5000, "folder": "CoDevKit/Instanced" },
+		"lights": {
+			"set_movable": true, "draw_distance_per_radius": 8, "min_draw_distance": 4000, "max_draw_distance": 20000,
+			"fade_fraction": 0.2, "skip_radius_above": 5000,
+			"why": "Max draw distance = radius x draw_distance_per_radius, clamped to [min, max]; the last fade_fraction of it fades out. Lights wider than skip_radius_above are key/fill lights and are left alone. set_movable applies only when static lighting is disabled."
+		},
+		"decals": { "fade_screen_size": 0.01 },
+		"foliage": {
+			"min_instances": 100,
+			"cull_at_pixels": 8, "min_cull_distance": 3000, "max_cull_distance": 60000,
+			"small_radius": 80, "shadow_min_instances": 1000,
+			"collision_radius": 80, "collision_min_instances": 1000,
+			"wpo_disable_fraction": 0.5, "wpo_disable_distance": 5000,
+			"why": "Radius = mesh bounds sphere x the type's max scale (cm). End cull distance is where the bounds shrink to cull_at_pixels on a 1080p / 90 deg view (about radius x 135 at 8 px), clamped to min; types that would exceed max_cull_distance (big trees) are left to HLOD. Shadows and collision go off only for small types (radius <= small_radius / collision_radius) with many instances. WPO stops at wpo_disable_fraction of the cull distance (or wpo_disable_distance when uncapped)."
+		},
 		"texture_max_size": {
 			"mode": "fit_budget", "headroom": 0.1,
 			"priority": ["*Roughness*", "*Metal*", "*Specular*", "*AO*", "*Mask*", "*Normal*", "*"],
@@ -87,7 +101,83 @@
 		},
 		"textures.memory_total": {
 			"enabled": true, "severity": "error", "max_mb": 512,
-			"why": "Estimated full-resolution memory of textures used by the audited level. Memory is the hard limit on console and Switch 2."
+			"why": "Estimated full-resolution memory of textures used by the audited level (meshes, decals and landscape). Memory is the hard limit on console and Switch 2."
+		},
+
+		"lights.unbaked_static": {
+			"enabled": true, "severity": "warning",
+			"why": "With static lighting disabled (Lumen projects), Static and Stationary lights are never baked and render as Movable lights. Their mobility hides their real cost from whoever budgets the level."
+		},
+		"lights.shadowed_local": {
+			"enabled": true, "severity": "warning", "max": 32,
+			"why": "Shadow-casting point/spot/rect lights each render shadow depth (virtual shadow map pages). The usual budget is a few key shadowed lights per view."
+		},
+		"lights.shadow_overlap": {
+			"enabled": true, "severity": "warning", "max": 4,
+			"why": "Lighting and shadow cost add up where shadowed lights overlap; clusters of overlapping shadowed lights are the classic GPU hotspot of night and interior scenes."
+		},
+		"lights.no_draw_distance": {
+			"enabled": true, "severity": "warning", "min_lights": 16,
+			"why": "Local lights without a max draw distance are shaded and shadowed whenever they are in the frustum, however far. Levels with many lights need distance culling."
+		},
+		"lights.large_radius": {
+			"enabled": true, "severity": "warning", "max_radius": 3000,
+			"why": "Attenuation radius sets how many pixels and objects a light touches. Very large local lights are usually fill lights that the sky light / Lumen should provide."
+		},
+		"lights.volumetric_shadowed": {
+			"enabled": true, "severity": "warning", "max": 8,
+			"why": "Shadowed lights scattering into volumetric fog add shadow work for the fog volume. Only checked when the level's height fog has volumetric fog on."
+		},
+
+		"decals.count": {
+			"enabled": true, "severity": "warning", "max": 300,
+			"why": "Deferred decals are extra draws over everything inside their boxes. Repeated wear should be baked into surfaces; projected decals are for unique detail."
+		},
+		"decals.large_projection": {
+			"enabled": true, "severity": "warning", "max_extent": 1000,
+			"why": "Decal boxes larger than 20 m (half-extent 1000 cm) shade large screen areas and project onto anything passing through them."
+		},
+		"decals.no_fade": {
+			"enabled": true, "severity": "warning",
+			"why": "Decals with Fade Screen Size 0 never stop rendering, even at a few pixels."
+		},
+
+		"foliage.no_cull_distance": {
+			"enabled": true, "severity": "warning",
+			"why": "Foliage types with End Cull Distance 0 draw small plants to the horizon. Thresholds by size are in fix.foliage.cull_by_radius."
+		},
+		"foliage.small_shadow_casters": {
+			"enabled": true, "severity": "warning",
+			"why": "Grass-sized foliage casting dynamic shadows adds shadow-depth geometry and, animated by wind, keeps invalidating virtual shadow map pages."
+		},
+		"foliage.wpo_no_disable_distance": {
+			"enabled": true, "severity": "warning",
+			"why": "Wind (World Position Offset) evaluated at every distance costs vertex work, slows Nanite rasterisation and invalidates shadow cache pages for motion nobody can see."
+		},
+		"foliage.small_collision": {
+			"enabled": true, "severity": "warning",
+			"why": "Collision on small plants costs physics memory and scene time and snags characters and cameras."
+		},
+		"foliage.instance_count": {
+			"enabled": true, "severity": "warning", "max": 500000,
+			"why": "Foliage instances loaded with the level. Memory, culling and shadows scale with the count."
+		},
+
+		"fx.cascade_emitters": {
+			"enabled": true, "severity": "warning",
+			"why": "Cascade particle systems are legacy in UE5; Niagara has the scalability and culling controls a budget needs. Their real cost (translucent overdraw) must be measured: on Abandoned City five smoke emitters cost up to 20 ms GPU at one camera."
+		},
+		"scene.legacy_actors": {
+			"enabled": true, "severity": "warning",
+			"why": "Baked-lighting volumes (useless without static lighting), deprecated UE4 actors and BSP brushes: they cost load time and confuse whoever maintains the level."
+		},
+		"scene.landscape_no_material": {
+			"enabled": true, "severity": "error",
+			"why": "A landscape without a material renders the default grid."
+		},
+		"scene.unbound_post_process": {
+			"enabled": true, "severity": "warning",
+			"why": "More than one unbound post-process volume makes the level's look depend on priorities nobody remembers."
 		}
 	}
 }

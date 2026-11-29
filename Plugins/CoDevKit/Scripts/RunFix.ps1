@@ -3,14 +3,16 @@
     Runs a CoDevKit content fix headlessly. Dry run by default; -Apply writes to a copy of the map.
 
 .DESCRIPTION
-    Fixes: instancing (repeated StaticMeshActors -> instanced components, then empty grouping actors removed),
-    empty_actors. With -Apply the result is saved to -OutMap (default <Map>_CDK) and the original map is not
-    modified, so you can benchmark both interleaved and audit both:
+    Level fixes: instancing (repeated StaticMeshActors -> instanced components, then empty grouping actors removed),
+    empty_actors, lights (mobility + draw distances), legacy_lighting (baked-lighting volumes), decals (fade).
+    With -Apply the level and its streaming sublevels are copied (default <Map>_CDK) and the fix is saved there; the
+    original files are not modified, so you can benchmark both interleaved and audit both:
 
         RunBenchmark.ps1 -Map <Map> -Label before -AltMap <Map>_CDK -AltLabel after -Repeat 3
         CompareRuns.ps1 -Before before -After after
 
-    texture_max_size changes the textures the map uses *in place* (shared assets): it backs up each .uasset, writes a
+    Asset fixes (texture_max_size, material_overrides, nanite_translucent, foliage) change shared assets *in place*
+    (foliage: the foliage types, and saves the refreshed level): each backs up every file, writes a
     swap manifest for RunBenchmark.ps1 -AltSwap, and -Revert <report.json> -Apply restores every old value.
 
     Reports go to <Project>\Saved\CoDevKit\Fix (JSON + Markdown).
@@ -22,7 +24,7 @@
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Project,
-    [Parameter(Mandatory = $true)][ValidateSet("instancing", "empty_actors", "texture_max_size", "material_overrides", "nanite_translucent")][string]$Fix,
+    [Parameter(Mandatory = $true)][ValidateSet("instancing", "empty_actors", "lights", "legacy_lighting", "decals", "texture_max_size", "material_overrides", "nanite_translucent", "foliage")][string]$Fix,
     [string]$Map = "",
     [string]$Revert = "",      # asset fixes: report JSON of an applied run to undo (with -Apply)
     [ValidateSet("", "nanite_off", "masked")][string]$Option = "",  # nanite_translucent: nanite_off (default) or masked
@@ -66,5 +68,5 @@ if (-not $line) {
 }
 $status = ($line -replace '.*CODEVKIT_RESULT ', '') | ConvertFrom-Json
 # Summary only (up to the per-mesh table); the full report is in the .md/.json.
-foreach ($l in (Get-Content $status.md -Encoding UTF8)) { if ($l -match '^\| (Mesh|Texture) \|') { break }; Write-Host $l }
+foreach ($l in (Get-Content $status.md -Encoding UTF8)) { if ($l -match '^\| (Mesh|Texture|Foliage type|Actor) \|') { break }; Write-Host $l }
 "Report: $($status.md)"

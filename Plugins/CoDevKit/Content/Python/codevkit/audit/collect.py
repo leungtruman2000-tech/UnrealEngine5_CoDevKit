@@ -91,6 +91,16 @@ class AuditData(object):
         self.grouping_actors = []                            # passive actors that only parent others
         self.grouping_actor_count = 0
 
+        # Scene: lighting, decals, foliage, landscape, setup actors (collect_scene)
+        self.project = {}      # renderer settings that change what a rule means (static lighting allowed, Lumen…)
+        self.lights = []       # one dict per light component
+        self.decals = []       # one dict per decal component
+        self.fx = []           # particle components: {"system": "cascade"|"niagara", "template", ...}
+        self.foliage = []      # one dict per foliage type per foliage actor
+        self.landscapes = []
+        self.legacy = collections.Counter()   # class -> count of deprecated / baked-lighting-only actors
+        self.post_process = []
+
         # Assets used by the level
         self.meshes = {}       # path -> dict
         self.materials = {}    # path -> dict (instances and base materials)
@@ -113,6 +123,19 @@ class AuditData(object):
                 "unique_meshes_on_actors": len(self.mesh_actor_counts),
                 "empty_actors": self.empty_actor_count,
                 "grouping_actors": self.grouping_actor_count,
+            },
+            "project": self.project,
+            "scene": {
+                "lights": len(self.lights),
+                "shadowed_local_lights": sum(1 for l in self.lights if l["local"] and l["shadows"] and l["visible"]),
+                "decals": len(self.decals),
+                "fx": {"cascade": sum(1 for f in self.fx if f["system"] == "cascade"),
+                       "niagara": sum(1 for f in self.fx if f["system"] == "niagara")},
+                "foliage_types": len(self.foliage),
+                "foliage_instances": sum(f["instances"] for f in self.foliage),
+                "landscapes": self.landscapes,
+                "legacy_actors": dict(self.legacy),
+                "post_process_volumes": self.post_process,
             },
             "meshes": self.meshes,
             "materials": self.materials,
@@ -169,6 +192,15 @@ def collect(budget, map_path=None, max_examples=5):
                     mesh_components.append(comp)
                 elif isinstance(comp, unreal.StaticMeshComponent):
                     mesh_components.append(comp)
+                elif isinstance(comp, unreal.LightComponent):
+                    data.lights.append(_light(actor, comp, comp_cls))
+                elif isinstance(comp, unreal.DecalComponent):
+                    data.decals.append(_decal(actor, comp))
+                elif comp_cls == "ParticleSystemComponent" or comp_cls.startswith("Niagara"):
+                    tpl = _gp(comp, "template") if comp_cls == "ParticleSystemComponent" else _gp(comp, "asset")
+                    data.fx.append({"actor": actor.get_actor_label(), "system": "cascade" if comp_cls == "ParticleSystemComponent" else "niagara",
+                                    "template": _path(tpl), "location": _loc(comp)})
+            _scene_actor(data, actor, cls)
 
             if isinstance(actor, unreal.StaticMeshActor):
                 mesh = actor.static_mesh_component.static_mesh
@@ -191,6 +223,7 @@ def collect(budget, map_path=None, max_examples=5):
 
     with _timed(data, "meshes"):
         component_materials = collections.Counter()
+        material_objs = {}   # keep the objects: dynamic instances (MIDs from Blueprints) are transient, can't be reloaded by path
         mesh_objs = {}
         for comp in mesh_components:
             mesh = comp.static_mesh
@@ -199,7 +232,10 @@ def collect(budget, map_path=None, max_examples=5):
             mesh_objs[_path(mesh)] = mesh
             for mat in comp.get_editor_property("override_materials") or []:
                 if mat:
+                    if isinstance(mat, unreal.MaterialInstanceDynamic):
+                        mat = mat.get_editor_property("parent") or mat  # the asset it was made from
                     component_materials[_path(mat)] += 1
+                    material_objs[_path(mat)] = mat
         for path, mesh in mesh_objs.items():
             nanite = mesh.get_editor_property("nanite_settings").get_editor_property("enabled")
             try:
@@ -215,13 +251,44 @@ def collect(budget, map_path=None, max_examples=5):
                 "actor_copies": data.mesh_actor_counts.get(path, 0),
             }
 
+    with _timed(data, "scene"):
+        data.project.update(_project_settings())
+        try:
+            data.foliage = json.loads(unreal.CoDevKitEditorLibrary.describe_foliage(world))
+        except Exception as e:  # older plugin binary without DescribeFoliage
+            data.notes.append("foliage: %s" % e)
+        # Decal and landscape materials render too: their textures count towards memory, their graphs towards cost.
+        for d in data.decals:
+            if d["material"]:
+                material_objs.setdefault(d["material"], d.pop("_mat"))
+                component_materials[d["material"]] += 1
+            d.pop("_mat", None)
+        for l in data.landscapes:
+            if l.get("_mat"):
+                material_objs.setdefault(l["material"], l["_mat"])
+                component_materials[l["material"]] += 0
+            l.pop("_mat", None)
+
     with _timed(data, "materials"):
         used = set(component_materials)
         for m in data.meshes.values():
             used.update(p for p in m["materials"] if p)
         for path in sorted(used):
-            _collect_material(data, unreal.load_asset(path), component_materials.get(path, 0))
+            mat = material_objs.get(path) or unreal.load_asset(path)
+            if not mat:
+                data.notes.append("material not loadable: %s" % path)
+                continue
+            _collect_material(data, mat, component_materials.get(path, 0))
             data.materials[path]["referenced"] = True
+        # What each material is used on (landscape and decal graphs have their own sampling budgets).
+        for kind, paths in (("decal", {d["material"] for d in data.decals}), ("landscape", {l["material"] for l in data.landscapes})):
+            for path in paths:
+                m = data.materials.get(path)
+                if m:
+                    m["used_on"] = kind
+                    base = data.materials.get(m.get("base"))
+                    if base is not None:
+                        base["used_on"] = kind
 
     with _timed(data, "textures"):
         # Only materials the level actually renders with; bases gathered as parents don't count
@@ -235,6 +302,89 @@ def collect(budget, map_path=None, max_examples=5):
             _collect_texture(data, path, registry)
 
     return data
+
+
+# --- Scene: lights, decals, landscape, setup -------------------------------------------------------
+
+# Actors that only matter for baked lighting or were replaced in UE5. With static lighting disabled
+# (r.AllowStaticLighting=False, the Lumen default) Lightmass volumes/portals do nothing at all.
+_BAKED_ONLY = {"LightmassImportanceVolume", "LightmassPortal", "LightmassCharacterIndirectDetailVolume", "PrecomputedVisibilityVolume"}
+_DEPRECATED = {"AtmosphericFog": "SkyAtmosphere"}
+_REFLECTION_CAPTURES = {"SphereReflectionCapture", "BoxReflectionCapture", "PlaneReflectionCapture"}
+
+
+def _gp(obj, name, default=None):
+    try:
+        return obj.get_editor_property(name)
+    except Exception:
+        return default
+
+
+def _loc(comp):
+    v = comp.get_world_location()
+    return (round(v.x), round(v.y), round(v.z))
+
+
+def _light(actor, comp, comp_cls):
+    local = isinstance(comp, unreal.LocalLightComponent)
+    return {
+        "actor": actor.get_actor_label(), "owner_class": actor.get_class().get_name(), "component": comp.get_name(),
+        "type": comp_cls.replace("Component", ""), "local": local,
+        "mobility": _enum_name(_gp(comp, "mobility")).upper(),
+        "shadows": bool(_gp(comp, "cast_shadows")),
+        "visible": bool(_gp(comp, "visible", True)) and bool(_gp(comp, "affects_world", True)) and (_gp(comp, "intensity", 1) or 0) > 0,
+        "radius": float(_gp(comp, "attenuation_radius") or 0) if local else None,
+        "max_draw_distance": float(_gp(comp, "max_draw_distance") or 0),
+        "volumetric": float(_gp(comp, "volumetric_scattering_intensity") or 0),
+        "light_function": _path(_gp(comp, "light_function_material")),
+        "ies": _path(_gp(comp, "ies_texture")),
+        "location": _loc(comp),
+    }
+
+
+def _decal(actor, comp):
+    mat = _gp(comp, "decal_material")
+    if isinstance(mat, unreal.MaterialInstanceDynamic):
+        mat = mat.get_editor_property("parent") or mat
+    size, scale = _gp(comp, "decal_size"), comp.get_world_scale()
+    extent = [abs(size.x * scale.x), abs(size.y * scale.y), abs(size.z * scale.z)] if size else [0, 0, 0]
+    return {"actor": actor.get_actor_label(), "owner_class": actor.get_class().get_name(), "component": comp.get_name(),
+            "material": _path(mat), "_mat": mat, "extent": [round(e) for e in extent],   # half-size of the projection box, cm
+            "fade_screen_size": float(_gp(comp, "fade_screen_size") or 0), "sort_order": int(_gp(comp, "sort_order") or 0),
+            "visible": bool(_gp(comp, "visible", True)), "location": _loc(comp)}
+
+
+def _scene_actor(data, actor, cls):
+    if cls in _BAKED_ONLY or cls in _DEPRECATED or cls in _REFLECTION_CAPTURES:
+        data.legacy[cls] += 1
+    elif cls == "Brush":   # BSP geometry (volumes are subclasses with their own class names)
+        data.legacy["Brush"] += 1
+    elif isinstance(actor, unreal.LandscapeProxy):
+        mat = _gp(actor, "landscape_material")
+        data.landscapes.append({"actor": actor.get_actor_label(), "class": cls, "material": _path(mat), "_mat": mat,
+                                "nanite": bool(_gp(actor, "enable_nanite"))})
+    elif cls == "PostProcessVolume":
+        data.post_process.append({"actor": actor.get_actor_label(), "unbound": bool(_gp(actor, "unbound"))})
+    elif cls == "ExponentialHeightFog":
+        fog = actor.get_component_by_class(unreal.ExponentialHeightFogComponent)
+        data.project["volumetric_fog"] = bool(_gp(fog, "volumetric_fog") or _gp(fog, "enable_volumetric_fog"))
+
+
+def _cvar_int(name, default=None):
+    try:
+        return unreal.SystemLibrary.get_console_variable_int_value(name)
+    except Exception:
+        return default
+
+
+def _project_settings():
+    out = {
+        "allow_static_lighting": bool(_cvar_int("r.AllowStaticLighting", 1)),
+        "lumen_gi": _cvar_int("r.DynamicGlobalIlluminationMethod") == 1,
+        "lumen_reflections": _cvar_int("r.ReflectionMethod") == 1,
+        "virtual_shadow_maps": bool(_cvar_int("r.Shadow.Virtual.Enable", 0)),
+    }
+    return out
 
 
 def _collect_material(data, mat, component_override_count=0):
