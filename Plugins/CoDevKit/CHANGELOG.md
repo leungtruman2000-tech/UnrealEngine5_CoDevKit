@@ -27,8 +27,7 @@ All notable changes to CoDevKit. Versions follow `MAJOR.MINOR.PATCH`; pre-1.0 mi
   retrofitted master uses at most one other collection. Final Medieval renders: no material warnings in the log.
 
 ### Docs
-- README: what it does up front, improvement charts (Hong Kong render thread and texture memory, CyberPunk GPU),
-  a Hong Kong weather/age grid, test-environment credits with Fab links.
+- README: what it does up front, a Hong Kong weather/age grid, test-environment credits with Fab links.
 
 ## [0.13.1] — 2026-11-29 — Material correctness in game
 

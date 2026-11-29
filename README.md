@@ -33,10 +33,6 @@ sublevels.
 | Visual change from the fixes | — | ≤ 0.04 % of pixels |
 | Weather + age retrofit, GPU cost | — | Low / Medium: **none measurable**; High: +0.15–0.5 ms (Lumen reflections) |
 
-![Render thread per camera, before and after instancing](Docs/Report/img/chart_hk_render.png)
-
-![Texture memory per camera, before and after the texture fix](Docs/Report/img/chart_hk_textures.png)
-
 The finding that shaped the weather work: **the cost of wet surfaces is the lighting response, not the shader.**
 The weather function itself measures as free; making surfaces glossy pushes them under Lumen's trace threshold.
 One global "wet roughness" value controls it: at Epic, gloss 0.08 costs +1.0–1.4 ms, and 0.45 gives 0.9–1.5 ms of
@@ -52,8 +48,6 @@ that back.
 | Abandoned City | 2,737 loose mesh actors; 5 Cascade smoke emitters; grid-material curbs and parapets | `instancing`, `foliage`, `default_materials`, `material_usage` | no significant change (2,906 → 916 actors; all cameras trend faster, not consistently); **smoke = up to 20 ms GPU** (show-flag A/B) |
 | Medieval | 591 decals in Blueprints; 43k foliage instances never culled | `foliage` | no significant change at the authors' cameras |
 | Tropical Rainforest | 765 of 766 actors in streaming sublevels; 489k foliage instances | `instancing`, `foliage` | no significant change |
-
-![GPU time per camera on CyberPunk City, before and after the lights fix](Docs/Report/img/chart_cp_gpu.png)
 
 The largest cost on Abandoned City wasn't in any static rule: one camera sits next to a Cascade smoke emitter. An
 interleaved run with only `ShowFlag.Particles 0` changed proves it — 26.8 → 6.1 ms GPU at that view:
@@ -91,11 +85,6 @@ over the rubble, and wind-blown dust from the age function. (This view first exp
 curb stones rendered as the grey grid and took no snow.)
 
 ![Weather on Abandoned City](Docs/Report/img/retrofit_weather_abandoned.jpg)
-
-**Ageing — Abandoned City.** Grime where rain doesn't wash plus vertical rain streaks down the plaster; moss creeping
-from damp, shaded bases (never on sun-baked faces or metal).
-
-![Age effects on Abandoned City](Docs/Report/img/retrofit_age_abandoned.jpg)
 
 **Snow, rain and dust on the ground — Medieval.** This level's landscape and building masters use Material
 Attributes; the retrofit wraps them in a Break → Make adapter, so the ground takes the weather along with the props:
