@@ -18,6 +18,7 @@ RunRetrofit.ps1 (dry run)  →  -Apply (backup + inject)  →  RunBenchmark -Alt
 | `/CoDevKit/Retrofit/Weather/RT_CDK_RainMask` | Top-down capture for the rain mask (RGBA16F 1024², depth in alpha) |
 | `CoDevKit Weather Controller` (C++ actor) | Place one in a level; sliders preview live in the editor; interp-able for Sequencer; `SetWeather` for Blueprint |
 | `codev.weather <wet> [puddles] [snow] [wet roughness] [rain]` | Console command (game or editor); `codev.weather off` hands control back to controllers |
+| `codev.age <age> [sunfade] [grime] [streaks] [moss] [rust] [dust] [ash]` | Console command: sets the age values on every Weather Controller in the level (omitted values unchanged). For showing one effect at a time or benchmarking it: `-Extra "codev.age 0 0 0 0 1"` = moss only |
 | `codevkit.retrofit` + `Scripts/RunRetrofit.ps1` | Eligibility check, injection, revert, backup, reports |
 
 The function is **generated from code** (`codevkit.retrofit.build_weather_function`), so the asset can always be

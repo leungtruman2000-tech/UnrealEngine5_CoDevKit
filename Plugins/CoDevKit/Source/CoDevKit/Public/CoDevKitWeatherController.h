@@ -170,8 +170,10 @@ public:
 	/** Render target the mask is captured into (shipped with the plugin, R32F 2048²). */
 	static class UTextureRenderTarget2D* LoadRainMaskTarget();
 
-private:
+	/** Write the current values to the collection (called every tick; public for the codev.age console command). */
 	void Push();
+
+private:
 	void PushAge(class UMaterialParameterCollectionInstance* Instance) const;
 	FVector SunDirection() const;
 

@@ -33,6 +33,18 @@ problems Hong Kong didn't have.
 - `bench.plan_auto_cameras` / `add_cameras`: benchmark shots for a level without any — the authors' cameras if
   there are some, otherwise an aerial and ground-level views from the level bounds.
 
+### Added — retrofit
+- `codev.age <age> [sunfade grime streaks moss rust dust ash]` console command (sets every Weather Controller), the
+  age counterpart of `codev.weather`, so standalone runs can show or benchmark each age effect.
+- Retrofit gallery: weather + age applied to the CyberPunk, Abandoned City and Medieval masters (2 + 6 + 4), shown
+  per feature from the same cameras (README, `Docs/Report/img/retrofit_*.jpg`).
+
+### Changed
+- **Moss looked like lime paint on bright levels** (Abandoned City): saturated green under high exposure, and the
+  "dark = crevice" proxy covered every dark object. Moss is now a low-saturation olive in two tones that keeps some
+  surface detail, grows mainly from ledges and the splash band, weighs darkness much less, and never fully covers an
+  open vertical wall. `MF_CDK_Age` rebuilt and re-applied on all 14 retrofitted masters (revert → rebuild → apply).
+
 ### Fixed
 - **Instancing deleted painted foliage.** Foliage instances based on a replaced StaticMeshActor were deleted with
   it (Abandoned City: 272 of 525 instances). They're now re-based onto the instanced component first.

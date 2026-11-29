@@ -484,10 +484,16 @@ if (Tier > 0)
     c *= lerp(1.0, 0.6, s);
     // Moss: grows from where water sits — ledges, wall bottoms, crevices — outwards as the amount rises; damp and
     // shaded (away from the sun), never on metal. Organic edge from the two-scale noise.
-    float growth = saturate(0.3 * up + 0.9 * splash + 0.6 * (1.0 - h)) + moss * 0.5;
+    // Darkness only hints at crevices (a dark-painted pole isn't one), and open walls never fully cover: moss creeps
+    // up from the splash band and spreads over ledges.
+    float growth = saturate(0.45 * up + 0.9 * splash + 0.25 * (1.0 - h)) + moss * 0.4;
     float mo = saturate(1.0 - sunFace * 1.3) * lerp(0.6, 1.0, open) * (1.0 - m)   // none on sun-baked faces
-             * saturate((n1 * 0.8 + growth - 1.15) * 4.0) * saturate(moss * 3.0);
-    c = lerp(c, float3(0.09, 0.14, 0.05), mo);
+             * saturate((n1 * 0.8 + growth - 1.2) * 4.0) * saturate(moss * 3.0)
+             * lerp(0.55, 1.0, saturate(up + splash));
+    // Olive, not lime: low saturation, two tones from the noise, and some of the surface's own detail kept, so it reads
+    // as growth on the material instead of paint (bright, hazy levels expose a saturated green to lime).
+    float3 mossCol = lerp(float3(0.055, 0.065, 0.035), float3(0.10, 0.105, 0.055), n1) * (0.75 + 0.5 * saturate(lum0 * 2.0));
+    c = lerp(c, mossCol, mo);
     r = lerp(r, 0.9, mo);
     flat = max(flat, mo * 0.3);
 }

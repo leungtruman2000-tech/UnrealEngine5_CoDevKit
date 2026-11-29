@@ -240,6 +240,30 @@ void ACoDevKitWeatherController::BeginPlay()
 	bRainMaskDirty = true;
 }
 
+static FAutoConsoleCommandWithWorldAndArgs GCoDevKitAgeCommand(
+	TEXT("codev.age"),
+	TEXT("CoDevKit: set the age retrofit on every Weather Controller. codev.age <age 0-1> [sunfade grime streaks moss rust dust ash] (each 0-1; omitted = unchanged)"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (!World)
+		{
+			return;
+		}
+		int32 Count = 0;
+		for (TActorIterator<ACoDevKitWeatherController> It(World); It; ++It)
+		{
+			ACoDevKitWeatherController* C = *It;
+			float* Fields[] = { &C->Age, &C->SunFade, &C->Grime, &C->Streaks, &C->Moss, &C->Rust, &C->Dust, &C->Ash };
+			for (int32 i = 0; i < Args.Num() && i < UE_ARRAY_COUNT(Fields); ++i)
+			{
+				*Fields[i] = FMath::Clamp(FCString::Atof(*Args[i]), 0.f, 1.f);
+			}
+			C->Push();
+			++Count;
+		}
+		UE_LOG(LogTemp, Display, TEXT("codev.age: %s on %d controller(s)"), *FString::Join(Args, TEXT(" ")), Count);
+	}));
+
 static FAutoConsoleCommandWithWorldAndArgs GCoDevKitWeatherCommand(
 	TEXT("codev.weather"),
 	TEXT("CoDevKit: set retrofitted weather. codev.weather <wetness 0-1> [puddles 0-1] [snow 0-1] [wet roughness 0-1] [rain 0-1] | codev.weather off"),

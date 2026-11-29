@@ -28,6 +28,8 @@ that back.
 
 ## Results on four more levels (0.13)
 
+![The four test levels](Docs/Report/img/levels_overview.jpg)
+
 | Level | Main problem found | Fix | Measured (interleaved, paired) |
 |---|---|---|---|
 | CyberPunk City | 123 "static" lights never baked (static lighting off), 119 without draw distance, 56 shadowed | `lights` | GPU **−6.7 % to −23.3 %**, 16 better / 0 worse |
@@ -39,6 +41,11 @@ The new levels also broke the tool in three silent ways, now fixed: instancing d
 replaced actors, level fixes lost changes made in streaming sublevels, and Blueprint dynamic materials crashed the
 audit. Write-up: [Docs/CaseStudies/DemoLevels_LightingDecalsFoliage.md](Docs/CaseStudies/DemoLevels_LightingDecalsFoliage.md).
 
+The largest cost on Abandoned City wasn't in any static rule: one camera sits next to a Cascade smoke emitter. An
+interleaved run with only `ShowFlag.Particles 0` changed proves it — 26.8 → 6.1 ms GPU at that view:
+
+![Smoke on vs off at the same camera](Docs/Report/img/fx_smoke_ab.jpg)
+
 ## What it does
 
 | | |
@@ -48,6 +55,35 @@ audit. Write-up: [Docs/CaseStudies/DemoLevels_LightingDecalsFoliage.md](Docs/Cas
 | **Benchmark & Compare** | Standalone game through fixed cameras: thread / GPU-pass / memory timings per quality tier. Interleaved A/B runs and a paired significance rule validated with A/A tests; preflight blocks busy or throttled machines |
 | **Retrofit** | Injects material functions into existing masters: **weather** (wetness, puddles, rain ripples, snow that builds up, a rain mask so sheltered spots stay dry, rain that soaks and dries) and **age** (saturation-aware sun fade, grime, streaks, moss, rust on rough metal, dust, ash). Quality tiers; one controller actor |
 | **Pipeline** | The same rules as Unreal **Data Validation** on save, two editor panels (Audit & Fix, Retrofit with live controls), and `RunCI.ps1` with JUnit output for build machines |
+
+## Retrofit gallery
+
+The same two functions, injected into each pack's own master materials and driven by one controller actor —
+nothing in the partner's art was re-authored. Each image pair is the same camera in a standalone game, only the
+controller values changed (`codev.weather` / `codev.age` console commands).
+
+**Rain at night — CyberPunk City.** Wetness darkens and glosses the street, puddles form in low spots, ripples
+animate in them, and the neon reflects through Lumen.
+
+![Rain on CyberPunk City](Docs/Report/img/retrofit_rain_cyberpunk.jpg)
+
+**One alley, three weathers — Abandoned City.** Rain, snow that settles on up-facing surfaces first and builds
+over the rubble, and wind-blown dust from the age function.
+
+![Weather on Abandoned City](Docs/Report/img/retrofit_weather_abandoned.jpg)
+
+**Ageing — Abandoned City.** Grime where rain doesn't wash plus vertical rain streaks down the plaster; moss creeping
+from damp, shaded bases (never on sun-baked faces or metal).
+
+![Age effects on Abandoned City](Docs/Report/img/retrofit_age_abandoned.jpg)
+
+**Snow and rain on stone — Medieval.** Snow caps the gravestones, kerbs and pebbles; rain darkens and wets the stone.
+(This level's landscape and building masters use Material Attributes, which the retrofit doesn't support yet — so
+the ground between the props stays as authored.)
+
+![Weather on Medieval](Docs/Report/img/retrofit_weather_medieval.jpg)
+
+**Every age effect — Abandoned Hong Kong** (the first test level): sun fade, grime, streaks, moss, rust, dust, ash.
 
 ![Weather and age effects on Hero Street](Docs/Report/img/age_effects.jpg)
 
