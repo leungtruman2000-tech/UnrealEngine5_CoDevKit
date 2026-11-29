@@ -144,6 +144,30 @@ High 30/30 measurements with no significant change**; GPU unchanged on every sho
 game thread +0.2 ms at Medium — a CPU number, not material cost; both sides run the same controller.) Ageing is colour,
 roughness and metallic changes, so unlike wet gloss it doesn't change how much Lumen has to trace.
 
+## Foliage (CoDevKit 0.15)
+
+Both functions have a **`Foliage`** input and a **`SubsurfaceColor`** pin. The retrofit wires a `CDK_Foliage` scalar
+parameter into `Foliage` on every master it touches — default 1 for foliage masters, 0 otherwise — so any material
+instance can switch it (a trunk under a plant master, a hedge under a prop master).
+
+| On foliage (`CDK_Foliage` = 1) | Weather | Age |
+|---|---|---|
+| Kept | wetness (darker, glossier), snow on up-facing leaves, rain mask | dust, ash |
+| Dropped | puddles, ripples (leaves aren't ground) | grime, streaks, moss, rust |
+| Changed | subsurface colour (light through the leaf) darkens when wet and whitens under snow — otherwise a snowy leaf still glows green when backlit | sun fade becomes **drying**: leaves turn towards straw and brown, sun-exposed ones first; the subsurface colour dries with them |
+
+**Two-sided leaves.** Both functions take "up" from the vertex normal × `TwoSidedSign`, so the back face of a leaf
+(whose vertex normal points the other way) doesn't collect snow on its underside. This applies to every master.
+
+**Which masters are foliage.** A plant word in the master's name (whole words, so "StreetProps" isn't a tree), else
+two-sided-foliage or subsurface shading **and** at least half of the master's instances named like plants. Shading
+alone isn't evidence: Abandoned City uses two-sided foliage shading for tables, street lamps and a wire fence.
+
+**Limits met on the test levels.** Medieval's grass, elm and cedar masters drive their wind with 2–3 Material
+Parameter Collections — UE's limit is 2 and the retrofit needs one — so they are skipped with that reason (and the
+tree billboards too, to keep near and far trees consistent). Rainforest's leaf master reads the pixel normal, so it
+keeps its own normal.
+
 ## How injection works
 
 The function's pins are named after material properties. For each output pin (`BaseColor`, `Metallic`,

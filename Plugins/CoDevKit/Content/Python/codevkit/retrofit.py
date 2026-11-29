@@ -56,7 +56,9 @@ PROPERTIES = {
     "Normal": unreal.MaterialProperty.MP_NORMAL,
     "EmissiveColor": unreal.MaterialProperty.MP_EMISSIVE_COLOR,
     "AmbientOcclusion": unreal.MaterialProperty.MP_AMBIENT_OCCLUSION,
+    "SubsurfaceColor": unreal.MaterialProperty.MP_SUBSURFACE_COLOR,   # foliage masters only (light through leaves)
 }
+FOLIAGE_ONLY_PINS = {"SubsurfaceColor"}
 
 AGE_FUNCTION = WEATHER_FOLDER + "/MF_CDK_Age"
 
@@ -280,11 +282,17 @@ def build_weather_function(rebuild=False):
     me_in = fin("Metallic", FT.FUNCTION_INPUT_SCALAR, (0, 0, 0, 0), 1, -300)
     ro_in = fin("Roughness", FT.FUNCTION_INPUT_SCALAR, (0.5, 0, 0, 0), 2, 0)
     no_in = fin("Normal", FT.FUNCTION_INPUT_VECTOR3, (0, 0, 1, 0), 3, 300)
+    # Foliage: 1 on foliage masters (set by the retrofit) — no puddles/ripples on leaves; the subsurface colour (light
+    # through the leaf) whitens under snow and darkens when wet, so a snowy leaf doesn't glow green when backlit.
+    fol_in = fin("Foliage", FT.FUNCTION_INPUT_SCALAR, (0, 0, 0, 0), 4, 600)
+    sss_in = fin("SubsurfaceColor", FT.FUNCTION_INPUT_VECTOR3, (1, 1, 1, 0), 5, 900)
 
     M = unreal.MaterialExpressionMultiply
 
-    # ---- Shared coverage terms
-    vn = g.node(unreal.MaterialExpressionVertexNormalWS, -2400, 700)
+    # ---- Shared coverage terms. Vertex normal × two-sided sign: the back face of a two-sided leaf faces the other way,
+    # so its underside doesn't collect snow.
+    vn = g.op(M, -2400, 700, g.node(unreal.MaterialExpressionVertexNormalWS, -2600, 700),
+              g.node(unreal.MaterialExpressionTwoSidedSign, -2600, 800))
     up = g.unary(unreal.MaterialExpressionSaturate, -2000, 700, g.mask(-2200, 700, vn, b=True))
     amount = g.node(unreal.MaterialExpressionScalarParameter, -2400, 900, parameter_name="CDK_WeatherAmount",
                     default_value=1.0, group="CDK Weather", sort_priority=0)
@@ -324,7 +332,8 @@ def build_weather_function(rebuild=False):
     flat = g.unary(unreal.MaterialExpressionSaturate, -1600, 2500,
                    g.op(M, -1800, 2500, g.op(unreal.MaterialExpressionSubtract, -2000, 2500, up, const_b=0.92),
                         const_b=12.5))
-    puddle = g.op(M, -1000, 2500, g.op(M, -1200, 2500, pud_raw, flat), wet_masked)
+    not_fol = g.unary(unreal.MaterialExpressionOneMinus, -1400, 2650, fol_in)
+    puddle = g.op(M, -800, 2500, g.op(M, -1000, 2500, g.op(M, -1200, 2500, pud_raw, flat), wet_masked), not_fol)
 
     # ---- Ripples (High/Epic): animated rings in puddles while it rains
     ripple = _custom(g, -1400, 2700, "CDK rain ripples (XY normal offset)", unreal.CustomMaterialOutputType.CMOT_FLOAT2,
@@ -354,13 +363,15 @@ def build_weather_function(rebuild=False):
         if ripples:
             normal = g.unary(unreal.MaterialExpressionNormalize, x + 900, 300,
                              g.op(unreal.MaterialExpressionAdd, x + 750, 300, normal, ripple_n))
-        return {"BaseColor": color, "Metallic": metal, "Roughness": rough, "Normal": normal}
+        sss = g.lerp(x + 450, 900, a=g.op(M, x + 300, 900, sss_in, g.lerp(x + 150, 950, alpha=wet, const_a=1.0, const_b=0.55)),
+                     b=snow_col, alpha=snow)
+        return {"BaseColor": color, "Metallic": metal, "Roughness": rough, "Normal": normal, "SubsurfaceColor": sss}
 
     low = surface(-700, wet_open, snow_open)                                   # wetness + snow only
     medium = surface(300, wet_masked, snow_masked, pud=puddle)                 # + rain mask + puddles
     high = surface(1300, wet_masked, snow_masked, pud=puddle, ripples=True)    # + ripples
 
-    for i, name in enumerate(("BaseColor", "Metallic", "Roughness", "Normal")):
+    for i, name in enumerate(("BaseColor", "Metallic", "Roughness", "Normal", "SubsurfaceColor")):
         qs = g.node(unreal.MaterialExpressionQualitySwitch, 2600, -600 + i * 300)
         g.link(high[name], qs, "Default")   # High and Epic material quality
         g.link(low[name], qs, "Low")
@@ -435,6 +446,10 @@ float moss    = saturate(B.z + age * 0.3) * Amount;
 float rust    = saturate(B.w + age * 0.6) * Amount;
 float dust = B.x * Amount;
 float ash  = B.y * Amount;
+// Foliage (set per master by the retrofit): no grime, streaks, moss or rust on leaves; sun fade becomes drying.
+float fol = saturate(F);
+grime *= 1.0 - fol; streaks *= 1.0 - fol; moss *= 1.0 - fol; rust *= 1.0 - fol;
+float3 s = SSS;
 
 // Sky exposure: Medium+ reads the Weather Controller's top-down capture (as the rain mask); Low uses up-facing.
 float open = 0.6 + 0.4 * up;
@@ -467,7 +482,13 @@ float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
 float red = saturate(c.r - max(c.g, c.b));
 float bleach = saturate(fade * lerp(0.5, 1.0, open) * lerp(0.6, 1.0, sunFace) * (0.7 + 0.3 * n1) * (0.35 + 2.0 * sat));
 float3 faded = lerp(lum.xxx, c, 0.1) * 1.25 + 0.1 + float3(0.0, 0.18, 0.15) * red;   // pinkish-white for reds
-c = lerp(c, saturate(faded), bleach);
+c = lerp(c, saturate(faded), bleach * (1.0 - fol));
+// Foliage drying: leaves lose their green towards straw and brown — sun-exposed leaves and tips first (noise), the
+// light through the leaf (subsurface) dries with them.
+float dry = saturate(fade * lerp(0.55, 1.0, open) * (0.55 + 0.6 * n1)) * fol;
+float3 straw = lerp(float3(0.36, 0.25, 0.10), float3(0.55, 0.47, 0.25), n1) * (0.55 + 1.1 * lum);
+c = lerp(c, straw, dry);
+s = lerp(s, straw * 1.3, dry);
 
 // Grime: where rain doesn't wash (sheltered) + splash band along the bottom ~80 cm of walls.
 float splash = wall * saturate(1.0 - (P.z - Wind.z) / 80.0);
@@ -515,6 +536,7 @@ float as = saturate((ash * 1.5 - (1.0 - up * lee) * 1.2 + (0.5 - h) * 0.6 + (n1 
 float rim = saturate(max(du, as) * (1.0 - max(du, as)) * 4.0);
 c = lerp(c, float3(0.52, 0.44, 0.33), du); r = lerp(r, 0.85, du); m = lerp(m, 0.0, du);
 c = lerp(c, float3(0.07, 0.07, 0.07), as); r = lerp(r, 0.9, as); m = lerp(m, 0.0, as);
+s = lerp(lerp(s, float3(0.52, 0.44, 0.33), du), float3(0.05, 0.05, 0.05), as);
 c *= 1.0 - 0.18 * rim;
 flat = max(flat, max(du, as) * 0.95);
 {RETURN}
@@ -533,8 +555,17 @@ def build_age_function(rebuild=False):
         return mf
     g = _Graph(mf)
     bc_in, me_in, ro_in, no_in = _property_inputs(g)
+    FT = unreal.FunctionInputType
+    fol_in = g.node(unreal.MaterialExpressionFunctionInput, -2600, 600, input_name="Foliage", input_type=FT.FUNCTION_INPUT_SCALAR,
+                    use_preview_value_as_default=True, sort_priority=4)
+    g.link(g.node(unreal.MaterialExpressionConstant, -2800, 600, r=0.0), fol_in, "Preview")
+    sss_in = g.node(unreal.MaterialExpressionFunctionInput, -2600, 900, input_name="SubsurfaceColor",
+                    input_type=FT.FUNCTION_INPUT_VECTOR3, use_preview_value_as_default=True, sort_priority=5)
+    g.link(g.node(unreal.MaterialExpressionConstant3Vector, -2800, 900, constant=unreal.LinearColor(1, 1, 1, 1)), sss_in, "Preview")
     wpos = g.node(unreal.MaterialExpressionWorldPosition, -2400, 700)
-    vn = g.node(unreal.MaterialExpressionVertexNormalWS, -2400, 850)
+    # Two-sided sign: the back face of a two-sided leaf faces the other way.
+    vn = g.op(unreal.MaterialExpressionMultiply, -2400, 850, g.node(unreal.MaterialExpressionVertexNormalWS, -2600, 850),
+              g.node(unreal.MaterialExpressionTwoSidedSign, -2600, 950))
     params = [g.mpc(-2400, 1000 + i * 150, mpc, n) for i, n in enumerate(("AgeA", "AgeB", "SunDirection", "Wind",
                                                                            "RainMaskArea"))]
     amount = g.node(unreal.MaterialExpressionScalarParameter, -2400, 1800, parameter_name="CDK_AgeAmount",
@@ -543,8 +574,8 @@ def build_age_function(rebuild=False):
                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     noise = g.node(unreal.MaterialExpressionTextureObject, -2400, 2100, texture=unreal.load_asset(NOISE_TEXTURE),
                    sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE)
-    names = ["BC", "R", "M", "P", "N", "A", "B", "Sun", "Wind", "Area", "Amount", "Tex", "NoiseTex"]
-    sources = [bc_in, ro_in, me_in, wpos, vn] + params + [amount, rt, noise]
+    names = ["BC", "R", "M", "P", "N", "A", "B", "Sun", "Wind", "Area", "Amount", "Tex", "NoiseTex", "F", "SSS"]
+    sources = [bc_in, ro_in, me_in, wpos, vn] + params + [amount, rt, noise, fol_in, sss_in]
     CT = unreal.CustomMaterialOutputType
     up_n = g.node(unreal.MaterialExpressionConstant3Vector, -400, 450, constant=unreal.LinearColor(0, 0, 1, 1))
 
@@ -554,13 +585,15 @@ def build_age_function(rebuild=False):
                      code.replace("{RETURN}", "return float4(c, r);"))
         c2 = _custom(g, -1200, y + 300, "CDK age (metallic, flatten) tier %d" % tier_id, CT.CMOT_FLOAT2, names, sources,
                      code.replace("{RETURN}", "return float2(m, flat);"))
+        c3 = _custom(g, -1200, y + 600, "CDK age (subsurface) tier %d" % tier_id, CT.CMOT_FLOAT3, names, sources,
+                     code.replace("{RETURN}", "return s;"))
         normal = g.lerp(-600, y + 300, a=no_in, b=up_n, alpha=g.mask(-800, y + 350, c2, g=True))
         return {"BaseColor": g.mask(-800, y - 50, c1, r=True, g=True, b=True), "Roughness": g.mask(-800, y + 50, c1, a=True),
-                "Metallic": g.mask(-800, y + 250, c2, r=True), "Normal": normal}
+                "Metallic": g.mask(-800, y + 250, c2, r=True), "Normal": normal, "SubsurfaceColor": c3}
 
     low = tier(0, -900)
     full = tier(1, 300)
-    for i, name in enumerate(("BaseColor", "Metallic", "Roughness", "Normal")):
+    for i, name in enumerate(("BaseColor", "Metallic", "Roughness", "Normal", "SubsurfaceColor")):
         qs = g.node(unreal.MaterialExpressionQualitySwitch, 0, -600 + i * 300)
         g.link(full[name], qs, "Default")
         g.link(low[name], qs, "Low")
@@ -653,6 +686,41 @@ def _prop_connect(mat, pin, expr, out):
 
 
 _PIXEL_NORMAL_CLASSES = ("MaterialExpressionPixelNormalWS", "MaterialExpressionFresnel")
+_FOLIAGE_WORDS = ("foliage", "leaf", "leaves", "plant", "grass", "tree", "bush", "branch", "ivy", "fern", "shrub", "vine",
+                  "flower", "palm", "cedar", "pine", "elm", "oak", "birch", "fig", "bamboo", "poplar", "weed", "moss",
+                  "hedge", "reed", "lily", "sapling")
+
+
+def _plant_words(name):
+    import re
+    words = [w.lower() for w in re.split(r"[_\W\d]+|(?<=[a-z])(?=[A-Z])", name) if w]
+    return any(w.startswith(f) for w in words for f in _FOLIAGE_WORDS)
+
+
+def _child_instance_names(mat):
+    reg = unreal.AssetRegistryHelpers.get_asset_registry()
+    pkg = mat.get_outermost().get_name()
+    names = []
+    for ref in reg.get_referencers(pkg, unreal.AssetRegistryDependencyOptions(include_hard_package_references=True)) or []:
+        for ad in reg.get_assets_by_package_name(ref):
+            if str(ad.asset_class_path.asset_name) == "MaterialInstanceConstant":
+                names.append(str(ad.asset_name))
+    return names
+
+
+def is_foliage(mat):
+    """Foliage master — the default of its ``CDK_Foliage`` parameter (instances can override it). Evidence, in order:
+    a plant word in the master's name (whole words: "StreetProps" isn't a tree, "ElmTrees" is); else foliage/subsurface
+    shading **and** at least half of its instances named like plants. Shading alone isn't enough — packs use two-sided
+    foliage shading for tables, lamps and wire fences (Abandoned City). Weather and age then skip puddles/ripples, grime,
+    streaks, moss and rust, turn sun fade into drying, and drive the subsurface colour."""
+    if _plant_words(mat.get_name()):
+        return True
+    shading = _enum(mat.get_editor_property("shading_model")).upper()
+    if "FOLIAGE" not in shading and "SUBSURFACE" not in shading:
+        return False
+    kids = _child_instance_names(mat)
+    return not kids or sum(1 for k in kids if _plant_words(k)) * 2 >= len(kids)
 
 
 def _uses_pixel_normal(mat, _seen=None):
@@ -750,6 +818,7 @@ def check(mat, feature):
     if len(mpcs) >= 2:
         return False, "already references %d Material Parameter Collections (UE allows 2; the retrofit needs one)" % len(mpcs), info
     info["normal_kept"] = _uses_pixel_normal(mat)   # its colour/specular read the pixel normal: Normal left as authored
+    info["foliage"] = is_foliage(mat)
     if _uses_ma(mat):
         info["material_attributes"] = True
         if L.get_material_property_input_node(mat, MP_MA) is None:
@@ -786,9 +855,19 @@ def inject(mat, feature):
         _ensure_ma_adapter(mat, max(xs) + 400)
         call.set_editor_property("material_expression_editor_x", max(xs) + 850)
     keep_normal = _uses_pixel_normal(mat)   # read the normal, but leave the master's Normal as authored
+    foliage = is_foliage(mat)
+    if "Foliage" in ins:
+        # A parameter, not a constant: the detected default is per master, any instance can switch it (a trunk under a
+        # plant master, a hedge under a prop master).
+        flag = L.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, max(xs) + 200, 600)
+        flag.set_editor_property("parameter_name", "CDK_Foliage")
+        flag.set_editor_property("default_value", 1.0 if foliage else 0.0)
+        flag.set_editor_property("group", "CDK Weather")
+        flag.set_editor_property("desc", TAG_PREFIX + feature + ":foliage")
+        L.connect_material_expressions(flag, "", call, "Foliage")
     for pin in outs:
         prop = PROPERTIES.get(pin)
-        if prop is None:
+        if prop is None or (pin in FOLIAGE_ONLY_PINS and not foliage and not "FOLIAGE" in _enum(mat.get_editor_property("shading_model")).upper()):
             continue
         if pin == "Normal" and keep_normal:
             s = _prop_source(mat, pin)
@@ -855,6 +934,9 @@ def remove(mat, feature):
                     L.connect_material_expressions(source[str(name)][0], source[str(name)][1], other, str(name))
         L.delete_material_expression(mat, call)
         removed += 1
+    for e in list(L.get_material_expressions(mat)):          # the feature's foliage flag constant
+        if str(e.get_editor_property("desc") or "") == TAG_PREFIX + feature + ":foliage":
+            L.delete_material_expression(mat, e)
     if removed and _uses_ma(mat) and not _tagged_calls(mat):
         _drop_ma_adapter(mat)      # last feature gone: the master is exactly as it was
     return removed

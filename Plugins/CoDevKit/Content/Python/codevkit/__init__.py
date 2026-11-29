@@ -28,7 +28,7 @@ cli       Command-line entry point for headless runs (commandlet).
 See ``Plugins/CoDevKit/Docs`` for the full documentation.
 """
 
-__version__ = "0.14.0"
+__version__ = "0.15.0"
 
 from . import audit, budget, compare, profile, report, textures  # noqa: E402,F401  (importable without the editor)
 

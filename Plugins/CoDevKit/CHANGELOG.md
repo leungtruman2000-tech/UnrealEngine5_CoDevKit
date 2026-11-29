@@ -2,6 +2,30 @@
 
 All notable changes to CoDevKit. Versions follow `MAJOR.MINOR.PATCH`; pre-1.0 minors may break APIs.
 
+## [0.15.0] — 2026-11-29 — Retrofit on foliage
+
+### Added
+- **Foliage mode** in both functions (`Foliage` input, driven by a `CDK_Foliage` scalar parameter the retrofit adds to
+  each master — detected default, overridable per instance). On leaves: no puddles/ripples, grime, streaks, moss or
+  rust; sun fade becomes **drying** (straw/brown, sun-exposed leaves first); wetness, snow, dust and ash kept.
+- **Subsurface colour** pin on both functions, wired on foliage-shaded masters: darkens when wet, whitens under snow,
+  dries with the leaf — a snowy leaf no longer glows green when backlit.
+- Foliage detection: plant words in the master name, else foliage/subsurface shading with mostly plant-named
+  instances (Abandoned City uses foliage shading on tables, lamps and a wire fence — shading alone misfired).
+
+### Fixed
+- Snow and dust collected on the underside of two-sided leaves: "up" now uses vertex normal × `TwoSidedSign`.
+- **The rain mask ignored foliage canopies.** The capture left out every *actor* more than twice the area (meant for
+  sky domes), and a level's Instanced Foliage Actor spans the whole level — so no tree sheltered anything (Rainforest:
+  snow under the jungle canopy). It now leaves out oversized *components* only, and never instanced ones; the canopy
+  shelters the ground and snow reaches only gaps and leaf tips.
+
+### Verified
+- Retrofitted foliage: Abandoned City branches/bushes/grass (`M_Master_BranchWindEffect`, `M_Master_Plant`),
+  Rainforest leaves (`MTL_MW_FoliageRain_MASTER`) plus its landscape, rock/trunk and default masters. All 23
+  retrofitted masters compile (`GetMaterialCompileErrors`). Medieval's foliage masters are refused by the 2-collection
+  limit (their wind uses 2–3).
+
 ## [0.14.0] — 2026-11-29 — Retrofit for Material Attributes and landscape masters
 
 ### Added

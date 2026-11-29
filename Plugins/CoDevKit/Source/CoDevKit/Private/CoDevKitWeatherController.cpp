@@ -1,5 +1,6 @@
 #include "CoDevKitWeatherController.h"
 
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/DirectionalLight.h"
@@ -139,6 +140,8 @@ void ACoDevKitWeatherController::CaptureRainMask()
 	// anything far larger than the area (sky spheres, distant backdrops) that would otherwise cover it all.
 	float TopZ = Centre.Z;
 	TArray<AActor*> Hidden;
+	TArray<UPrimitiveComponent*> HiddenComps;
+	auto TooBig = [this](const FBox& B) { return B.GetSize().X > RainMaskSize * 2.f || B.GetSize().Y > RainMaskSize * 2.f; };
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* Actor = *It;
@@ -146,20 +149,32 @@ void ACoDevKitWeatherController::CaptureRainMask()
 		{
 			continue;
 		}
-		const FBox Bounds = Actor->GetComponentsBoundingBox(false);
-		if (!Bounds.IsValid)
-		{
-			continue;
-		}
-		if (Actor->ActorHasTag(RainMaskIgnoreTag) || Bounds.GetSize().X > RainMaskSize * 2.f || Bounds.GetSize().Y > RainMaskSize * 2.f)
+		if (Actor->ActorHasTag(RainMaskIgnoreTag))
 		{
 			Hidden.Add(Actor);
 			continue;
 		}
-		const FBox2D Footprint(FVector2D(Bounds.Min), FVector2D(Bounds.Max));
-		if (Footprint.Intersect(Area))
+		// Leave out single primitives far larger than the area (sky spheres, distant backdrops) — per component, not
+		// per actor: instanced components (foliage, instanced props) also have level-sized bounds but are made of small
+		// pieces that do shelter what's below (a jungle canopy over the ground).
+		TInlineComponentArray<UPrimitiveComponent*> Prims(Actor);
+		for (UPrimitiveComponent* Prim : Prims)
 		{
-			TopZ = FMath::Max(TopZ, static_cast<float>(Bounds.Max.Z));
+			if (!Prim || !Prim->IsRegistered() || !Prim->IsVisible())
+			{
+				continue;
+			}
+			const FBox B = Prim->Bounds.GetBox();
+			if (TooBig(B) && !Prim->IsA<UInstancedStaticMeshComponent>())
+			{
+				HiddenComps.Add(Prim);
+				continue;
+			}
+			const FBox2D Footprint(FVector2D(B.Min), FVector2D(B.Max));
+			if (Footprint.Intersect(Area) && !TooBig(B))
+			{
+				TopZ = FMath::Max(TopZ, static_cast<float>(B.Max.Z));
+			}
 		}
 	}
 	const float CaptureZ = TopZ + 500.f;
@@ -182,9 +197,14 @@ void ACoDevKitWeatherController::CaptureRainMask()
 	RainMaskCapture->TextureTarget = Target;
 	RainMaskCapture->OrthoWidth = RainMaskSize;
 	RainMaskCapture->HiddenActors.Reset();
+	RainMaskCapture->HiddenComponents.Reset();
 	for (AActor* Actor : Hidden)
 	{
 		RainMaskCapture->HiddenActors.Add(Actor);
+	}
+	for (UPrimitiveComponent* Prim : HiddenComps)
+	{
+		RainMaskCapture->HideComponent(Prim);
 	}
 	RainMaskCapture->SetWorldLocationAndRotation(FVector(Centre.X, Centre.Y, CaptureZ), FRotator(-90.f, 0.f, 0.f));
 	RainMaskCapture->CaptureScene();
@@ -192,8 +212,8 @@ void ACoDevKitWeatherController::CaptureRainMask()
 	RainMaskArea = FLinearColor(Centre.X, Centre.Y, RainMaskSize, CaptureZ);
 	bRainMaskDirty = false;
 	Push();
-	UE_LOG(LogTemp, Display, TEXT("CoDevKit weather: rain mask captured (%.0f m square at %.0f,%.0f, camera Z %.0f, %d actors left out)"),
-		RainMaskSize / 100.f, Centre.X, Centre.Y, CaptureZ, Hidden.Num());
+	UE_LOG(LogTemp, Display, TEXT("CoDevKit weather: rain mask captured (%.0f m square at %.0f,%.0f, camera Z %.0f, %d actors + %d oversized components left out)"),
+		RainMaskSize / 100.f, Centre.X, Centre.Y, CaptureZ, Hidden.Num(), HiddenComps.Num());
 }
 
 void ACoDevKitWeatherController::Tick(float DeltaSeconds)

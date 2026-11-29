@@ -15,7 +15,7 @@ sublevels.
 | **Audit** | 35 budget rules over a level and the assets it uses: actors, primitives, Nanite materials, texture size and memory, material overrides and usage flags, default-grid slots, **lights** (unbaked static lights, shadowed/overlapping lights, draw distances), **decals**, **foliage** (cull, shadows, wind, collision per foliage type), **particles**, legacy actors. Reads the project's renderer settings. HTML / Markdown / JSON, headless in seconds |
 | **Fix** | Instancing of repeated meshes (keeps painted foliage, sets the material usage flags it needs), empty-actor cleanup, default-grid material slots, missing usage flags, light mobility + draw distances, baked-lighting leftovers, decal fade, foliage type settings, texture memory fit-to-budget, material overrides → child masters, translucent-on-Nanite. Dry run, backups, exact undo; level fixes copy sublevels too |
 | **Benchmark & Compare** | Standalone game through fixed cameras: thread / GPU-pass / memory timings per quality tier. Interleaved A/B runs and a paired significance rule validated with A/A tests; preflight blocks busy or throttled machines |
-| **Retrofit** | Injects material functions into existing masters — including Material Attributes and landscape masters: **weather** (wetness, puddles, rain ripples, snow that builds up, a rain mask so sheltered spots stay dry, rain that soaks and dries) and **age** (saturation-aware sun fade, grime, streaks, moss, rust on rough metal, dust, ash). Quality tiers; one controller actor |
+| **Retrofit** | Injects material functions into existing masters — including Material Attributes, landscape and foliage masters (foliage rules: snow on leaves, drying, light through the leaf): **weather** (wetness, puddles, rain ripples, snow that builds up, a rain mask so sheltered spots stay dry, rain that soaks and dries) and **age** (saturation-aware sun fade, grime, streaks, moss, rust on rough metal, dust, ash). Quality tiers; one controller actor |
 | **Pipeline** | The same rules as Unreal **Data Validation** on save, two editor panels (Audit & Fix, Retrofit with live controls), and `RunCI.ps1` with JUnit output for build machines |
 
 ![Hero Street benchmark camera](Docs/Report/img/hero.jpg)
@@ -93,6 +93,12 @@ master already uses Unreal's limit of two parameter collections (the retrofit ne
 master's specular reads the pixel normal, so it keeps its own normal.
 
 ![Weather on Medieval](Docs/Report/img/retrofit_weather_medieval.jpg)
+
+**Foliage — Abandoned City (top) and Tropical Rainforest (bottom).** On plant masters the same two functions switch to
+foliage rules: snow settles on top of the leaves (never their undersides), the light through the leaf whitens with
+it, and age turns into drying instead of grime and moss. The jungle canopy shelters what's beneath it from snow.
+
+![Snow and drying on foliage](Docs/Report/img/retrofit_foliage.jpg)
 
 **Every age effect — Abandoned Hong Kong:** sun fade, grime, streaks, moss, rust, dust, ash.
 
