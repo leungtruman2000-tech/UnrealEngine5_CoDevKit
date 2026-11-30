@@ -49,6 +49,47 @@ level's Weather Controller in place.
 
 ![CoDevKit Retrofit panel](Docs/Report/img/panel_retrofit.jpg)
 
+### Audit & Fix in detail
+
+| Area | What the audit checks | Automatic fix |
+|---|---|---|
+| **Level** | Meshes placed as many separate actors, empty and grouping actors, actor and primitive counts | `instancing` — repeated actors → instanced components (keeps painted foliage, sets material usage flags); `empty_actors` |
+| **Meshes** | Translucent materials on Nanite, Nanite meshes forced onto the programmable rasteriser (WPO, masked), dense meshes without Nanite or LODs, slots showing the default grid material | `nanite_translucent` — Nanite off, or a masked variant; `default_materials` — fills slots from the material named like the slot |
+| **Materials** | Shader instruction counts, texture samples, instance overrides that create extra permutations, missing usage flags (instancing, Nanite) | `material_overrides` — sanctioned child masters; `material_usage` — sets the flags |
+| **Textures** | Over the size cap, can't stream (Never Stream, no mips, non-power-of-two), total memory against the budget | `texture_max_size` — fits memory to budget, least-visible maps (roughness, masks, normals) first |
+| **Lights** | Static/Stationary lights never baked (static lighting off), shadowed local lights over budget, overlapping shadowed lights, no draw distance, huge radii, shadowed volumetric lights | `lights` — Movable mobility, draw distance + fade from each light's radius |
+| **Decals** | Decal count (incl. inside Blueprints), projection boxes over 20 m, decals that never fade | `decals` — fade screen size |
+| **Foliage** | Types never culled, small types casting shadows, wind with no cut-off distance, collision on small plants, instance count | `foliage` — cull distance from screen size, shadows / collision off on small types, wind cut-off; on the foliage types |
+| **Effects** | Legacy Cascade particle systems | — measured instead: show-flag A/B benchmark |
+| **Scene** | Baked-lighting volumes without static lighting, deprecated AtmosphericFog, BSP, reflection captures under Lumen, landscapes without a material, competing unbound post-process volumes | `legacy_lighting` — removes the baked-lighting volumes |
+
+Every fix: dry-run preview, applied to a copy of the level (sublevels included) or with backups of the assets it
+changes, exact undo, a JSON + Markdown report, and a re-audit. Thresholds live in one budget file per project.
+
+### Retrofit in detail
+
+| Feature | Effect | What it does | Low tier | Medium+ | On foliage |
+|---|---|---|---|---|---|
+| **Weather** | Wetness | Darkens porous surfaces, glosses everything (one global wet roughness controls the Lumen cost) | ✓ | ✓ | ✓ darker, glossier leaves |
+| | Puddles | Pool on flat, up-facing ground; mirror-smooth | — | ✓ | — |
+| | Rain ripples | Animated rings in puddles while it rains | — | High / Epic | — |
+| | Snow | Fills crevices first, then builds over high points; flattens detail underneath | ✓ | ✓ | ✓ on top of leaves, never undersides |
+| | Rain mask | Top-down capture: sheltered spots stay dry and snow-free (roofs, awnings, tree canopies) | — | ✓ | ✓ canopies shelter the ground |
+| | Soak & dry | Wetness rises while it rains and dries afterwards (puddles last longer) | ✓ | ✓ | ✓ |
+| **Age** | Sun fade | Bleaches sun-exposed faces, saturated pigments first (reds go pink-white) | ✓ | ✓ | becomes **drying**: straw / brown |
+| | Grime | Dirt where rain doesn't wash, plus a splash band along wall bottoms | splash band | + sheltered | — |
+| | Streaks | Vertical rain stains down walls | — | ✓ | — |
+| | Moss | Olive growth from damp, shaded ledges and wall bottoms | — | ✓ | — |
+| | Rust | Rough metal only (glass and polished metal stay clean), heavier when sheltered | flat | + breakup | — |
+| | Dust / Ash | Settle on up-facing surfaces, piling on the side away from the wind | ✓ | ✓ | ✓ |
+
+Driven by one **Weather Controller** actor (sliders in the Retrofit panel, `Age` drives the age effects together)
+or the `codev.weather` / `codev.age` console commands. Works on property-pin, **Material Attributes**, **landscape**
+and **foliage** masters; each master gets one tagged function call, removable exactly. Skipped with the reason:
+translucent and unlit masters, and masters already at Unreal's limit of two parameter collections. Instances can
+opt out (`CDK_WeatherAmount`, `CDK_AgeAmount`) or switch foliage rules (`CDK_Foliage`). Measured cost: none on
+Low / Medium; +0.15–0.5 ms on High from Lumen reflections on wet surfaces.
+
 ## Results
 
 ### Abandoned Hong Kong
