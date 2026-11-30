@@ -1,8 +1,8 @@
 <h1 align="center">CoDevKit</h1>
 
 <p align="center"><b>An Unreal Engine 5 toolkit for co-development technical artists.</b><br>
-Take a partner studio's level, find what's over budget, fix it safely, prove the gain with measurements —<br>
-and add weather and ageing to their existing materials without re-authoring their art.</p>
+Take a partner studio's level, find what's over budget, fix it safely, prove the gain with measurements — and add
+weather and ageing to their existing materials without re-authoring their art.</p>
 
 <p align="center">
 <img alt="Unreal Engine 5.8" src="https://img.shields.io/badge/Unreal%20Engine-5.8-313131?logo=unrealengine&logoColor=white">
@@ -39,18 +39,15 @@ and add weather and ageing to their existing materials without re-authoring thei
 
 ### In the editor
 
-<table>
-<tr>
-<td width="50%"><img src="Docs/Report/img/panel_audit.jpg" alt="CoDevKit Audit &amp; Fix panel"></td>
-<td width="50%"><img src="Docs/Report/img/panel_retrofit.jpg" alt="CoDevKit Retrofit panel"></td>
-</tr>
-<tr>
-<td><b>Tools › CoDevKit Audit &amp; Fix</b> — audit the open level; each finding says why it matters and how to fix
-it; findings with an automatic fix get Preview / Apply / Undo.</td>
-<td><b>Tools › CoDevKit Retrofit</b> — preview which masters can take weather or age, apply or remove them, and
-drive the level's Weather Controller in place.</td>
-</tr>
-</table>
+**Tools › CoDevKit Audit & Fix** — audit the open level; each finding says why it matters and how to fix it;
+findings with an automatic fix get Preview / Apply / Undo.
+
+![CoDevKit Audit & Fix panel](Docs/Report/img/panel_audit.jpg)
+
+**Tools › CoDevKit Retrofit** — preview which masters can take weather or age, apply or remove them, and drive the
+level's Weather Controller in place.
+
+![CoDevKit Retrofit panel](Docs/Report/img/panel_retrofit.jpg)
 
 ## Results
 
