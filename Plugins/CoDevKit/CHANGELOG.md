@@ -2,6 +2,14 @@
 
 All notable changes to CoDevKit. Versions follow `MAJOR.MINOR.PATCH`; pre-1.0 minors may break APIs.
 
+## [0.15.1] — 2026-11-30 — Panel automation
+
+### Added
+- `codev.panel` console command: `audit` / `retrofit` open a tab and run *Audit open level* / *Preview*;
+  `select <row>`, `size <w> <h>` and `shot <audit|retrofit> <png>` (saves the tab as Slate drew it). Used for the
+  README screenshots; also for demos and automated UI checks.
+- README: banner, headline numbers, editor-panel screenshots.
+
 ## [0.15.0] — 2026-11-29 — Retrofit on foliage
 
 ### Added

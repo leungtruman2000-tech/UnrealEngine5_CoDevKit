@@ -1,24 +1,56 @@
-# CoDevKit
+<h1 align="center">CoDevKit</h1>
 
-**An Unreal Engine 5 plugin for co-development technical artists:** audit a partner studio's level against a
-performance budget, fix what's over it safely, prove the result with numbers that survive machine noise, and add
-shared material features (weather, ageing) to their existing materials, without rebuilding their art.
+<p align="center"><b>An Unreal Engine 5 toolkit for co-development technical artists.</b><br>
+Take a partner studio's level, find what's over budget, fix it safely, prove the gain with measurements —<br>
+and add weather and ageing to their existing materials without re-authoring their art.</p>
 
-Built and tested on five real third-party environments (see [Test environments](#test-environments)): a 76,316-actor
-city, a night city full of lights, Blueprint buildings full of decals, painted and procedural foliage, streaming
-sublevels.
+<p align="center">
+<img alt="Unreal Engine 5.8" src="https://img.shields.io/badge/Unreal%20Engine-5.8-313131?logo=unrealengine&logoColor=white">
+<img alt="C++ and Python" src="https://img.shields.io/badge/C%2B%2B%20%2B%20Python-editor%20plugin-2a78d6">
+<img alt="Version 0.15" src="https://img.shields.io/badge/version-0.15-1baf7a">
+<img alt="Tested on 5 Fab environments" src="https://img.shields.io/badge/tested%20on-5%20Fab%20environments-eb6834">
+</p>
+
+![Weather and age retrofitted onto three third-party levels](Docs/Report/img/banner.jpg)
+
+<p align="center">
+<b>−25 %</b> render thread &nbsp;·&nbsp; <b>−44 %</b> texture memory &nbsp;·&nbsp; <b>−23 %</b> GPU &nbsp;·&nbsp; <b>76,316 → 8,355</b> actors<br>
+35 audit rules &nbsp;·&nbsp; 11 automatic fixes, all undoable &nbsp;·&nbsp; weather + age on any master — props, landscape, foliage
+</p>
+
+**Why it's built this way**
+
+- **Safe** — every fix has a dry run, writes to a copy of the level (sublevels included) or backs up the assets it
+  touches, and undoes exactly. The partner's originals are never overwritten.
+- **Proven** — results come from standalone benchmarks, original and fixed copy interleaved, with a paired
+  significance rule checked against A/A runs. "No significant change" gets reported too.
+- **Real content** — built against five paid Fab environments, not a test scene. Each one broke the tool somewhere
+  (foliage deleted by instancing, sublevels not saved, grid materials in game); every failure became a check.
 
 ## What it does
 
 | | |
 |---|---|
-| **Audit** | 35 budget rules over a level and the assets it uses: actors, primitives, Nanite materials, texture size and memory, material overrides and usage flags, default-grid slots, **lights** (unbaked static lights, shadowed/overlapping lights, draw distances), **decals**, **foliage** (cull, shadows, wind, collision per foliage type), **particles**, legacy actors. Reads the project's renderer settings. HTML / Markdown / JSON, headless in seconds |
-| **Fix** | Instancing of repeated meshes (keeps painted foliage, sets the material usage flags it needs), empty-actor cleanup, default-grid material slots, missing usage flags, light mobility + draw distances, baked-lighting leftovers, decal fade, foliage type settings, texture memory fit-to-budget, material overrides → child masters, translucent-on-Nanite. Dry run, backups, exact undo; level fixes copy sublevels too |
-| **Benchmark & Compare** | Standalone game through fixed cameras: thread / GPU-pass / memory timings per quality tier. Interleaved A/B runs and a paired significance rule validated with A/A tests; preflight blocks busy or throttled machines |
-| **Retrofit** | Injects material functions into existing masters — including Material Attributes, landscape and foliage masters (foliage rules: snow on leaves, drying, light through the leaf): **weather** (wetness, puddles, rain ripples, snow that builds up, a rain mask so sheltered spots stay dry, rain that soaks and dries) and **age** (saturation-aware sun fade, grime, streaks, moss, rust on rough metal, dust, ash). Quality tiers; one controller actor |
-| **Pipeline** | The same rules as Unreal **Data Validation** on save, two editor panels (Audit & Fix, Retrofit with live controls), and `RunCI.ps1` with JUnit output for build machines |
+| 🔍 **Audit** | 35 budget rules over a level and everything it uses — instancing, textures, Nanite, material permutations and usage flags, **lights**, **decals**, **foliage**, **particles**, legacy actors. Reads the project's renderer settings (Lumen, VSM, static lighting). Headless in seconds; HTML / Markdown / JSON. [Docs](Plugins/CoDevKit/Docs/Audit.md) |
+| 🛠️ **Fix** | 11 automatic fixes — instancing, texture memory fit-to-budget, light draw distances, foliage cull/shadow/wind, child masters, material usage flags, default-grid slots and more. Preview → Apply → Undo. [Docs](Plugins/CoDevKit/Docs/Fix.md) |
+| 📊 **Benchmark & Compare** | Fixed cameras in a standalone game: thread, GPU-pass and memory timings per quality tier; interleaved A/B runs; machine preflight. [Docs](Plugins/CoDevKit/Docs/Benchmark.md) |
+| 🌧️ **Retrofit** | Injects **weather** (wetness, puddles, ripples, snow, rain mask) and **age** (sun fade, grime, streaks, moss, rust, dust, ash; drying on foliage) into a partner's existing masters, driven by one controller actor. [Docs](Plugins/CoDevKit/Docs/Retrofit.md) |
+| ⚙️ **Pipeline** | The same rules as Unreal **Data Validation** on save, two editor panels, and `RunCI.ps1` with JUnit output for build machines. [Docs](Plugins/CoDevKit/Docs/Pipeline.md) |
 
-![Hero Street benchmark camera](Docs/Report/img/hero.jpg)
+### In the editor
+
+<table>
+<tr>
+<td width="50%"><img src="Docs/Report/img/panel_audit.jpg" alt="CoDevKit Audit &amp; Fix panel"></td>
+<td width="50%"><img src="Docs/Report/img/panel_retrofit.jpg" alt="CoDevKit Retrofit panel"></td>
+</tr>
+<tr>
+<td><b>Tools › CoDevKit Audit &amp; Fix</b> — audit the open level; each finding says why it matters and how to fix
+it; findings with an automatic fix get Preview / Apply / Undo.</td>
+<td><b>Tools › CoDevKit Retrofit</b> — preview which masters can take weather or age, apply or remove them, and
+drive the level's Weather Controller in place.</td>
+</tr>
+</table>
 
 ## Results
 

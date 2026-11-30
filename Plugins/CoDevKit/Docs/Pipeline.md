@@ -112,3 +112,19 @@ fabric meshes (4 material slots) — the one issue left for an art decision.
 | `Content/Python/codevkit/validate.py` | Per-asset rules, CI run, JUnit/Markdown/JSON writers |
 | `Content/Python/codevkit/panel.py` | Panel back end |
 | `Scripts/RunCI.ps1` | Build-machine entry point |
+
+## Driving the panels from the console
+
+`codev.panel` runs the panels without clicks (demos, automated UI checks, docs screenshots):
+
+```
+codev.panel audit                      open Audit & Fix and run "Audit open level"
+codev.panel retrofit                   open Retrofit and run "Preview"
+codev.panel select 3 audit             select finding row 3 (shows why / fix, enables Preview fix)
+codev.panel size 1500 860 audit        resize the tab's window
+codev.panel shot audit D:/panel.png    save the tab exactly as Slate drew it
+```
+
+From an unattended editor: `UnrealEditor.exe <project> -unattended -ExecCmds="py <script>"`, where the script
+schedules the commands with `unreal.register_slate_post_tick_callback` so the UI redraws between steps
+(`-ExecutePythonScript` would end an unattended session as soon as the script returns).

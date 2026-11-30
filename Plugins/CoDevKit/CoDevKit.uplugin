@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "0.15.0",
+	"VersionName": "0.15.1",
 	"FriendlyName": "CoDevKit",
 	"Description": "Co-dev technical art toolkit: audit content against a performance budget, apply safe batch fixes, benchmark before/after, and retrofit shared material features into existing projects.",
 	"Category": "Technical Art",

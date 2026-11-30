@@ -25,7 +25,17 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
+	/**
+	 * Console command `codev.panel` (automation, demos, docs screenshots):
+	 *   audit | retrofit                 open the tab and run Audit open level / retrofit Preview
+	 *   select <row> [audit|retrofit]    select a finding row (shows why / fix)
+	 *   size <w> <h> [audit|retrofit]    resize the tab's floating window
+	 *   shot <audit|retrofit> <png>      save the tab's content as drawn by Slate
+	 */
+	static void ConsoleCommand(const TArray<FString>& Args);
+
 private:
+	static TWeakPtr<SCoDevKitPanel> LastAudit, LastRetrofit;
 	using FRowPtr = TSharedPtr<FCoDevKitPanelRow>;
 
 	FReply OnAuditLevel();

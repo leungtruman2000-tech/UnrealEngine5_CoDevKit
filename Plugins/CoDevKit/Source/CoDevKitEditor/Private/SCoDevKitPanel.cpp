@@ -5,6 +5,11 @@
 #include "ContentBrowserModule.h"
 #include "Dom/JsonObject.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
+#include "HAL/IConsoleManager.h"
+#include "ImageUtils.h"
+#include "Misc/FileHelper.h"
+#include "Widgets/SWindow.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/PlatformProcess.h"
 #include "IContentBrowserSingleton.h"
@@ -77,11 +82,79 @@ namespace
 	};
 }
 
+TWeakPtr<SCoDevKitPanel> SCoDevKitPanel::LastAudit;
+TWeakPtr<SCoDevKitPanel> SCoDevKitPanel::LastRetrofit;
+
+void SCoDevKitPanel::ConsoleCommand(const TArray<FString>& Args)
+{
+	if (Args.Num() == 0)
+	{
+		UE_LOG(LogTemp, Display, TEXT("codev.panel audit | retrofit | select <row> [tab] | size <w> <h> [tab] | shot <tab> <png>"));
+		return;
+	}
+	const FString Cmd = Args[0].ToLower();
+	auto Tab = [&](int32 Index) { return Args.IsValidIndex(Index) && Args[Index].Equals(TEXT("retrofit"), ESearchCase::IgnoreCase); };
+	auto Open = [](bool bRetrofit) -> TSharedPtr<SCoDevKitPanel>
+	{
+		FGlobalTabmanager::Get()->TryInvokeTab(FTabId(bRetrofit ? FName("CoDevKitRetrofit") : FName("CoDevKit")));
+		return (bRetrofit ? LastRetrofit : LastAudit).Pin();
+	};
+	if (Cmd == TEXT("audit") || Cmd == TEXT("retrofit"))
+	{
+		if (TSharedPtr<SCoDevKitPanel> P = Open(Cmd == TEXT("retrofit")))
+		{
+			Cmd == TEXT("retrofit") ? P->OnRetrofitPreview() : P->OnAuditLevel();
+		}
+	}
+	else if (Cmd == TEXT("select") && Args.Num() > 1)
+	{
+		TSharedPtr<SCoDevKitPanel> P = Open(Tab(2));
+		const int32 Row = FCString::Atoi(*Args[1]);
+		if (P && P->Rows.IsValidIndex(Row) && P->List)
+		{
+			P->List->SetSelection(P->Rows[Row]);
+			P->List->RequestScrollIntoView(P->Rows[Row]);
+		}
+	}
+	else if (Cmd == TEXT("size") && Args.Num() > 2)
+	{
+		TSharedPtr<SCoDevKitPanel> P = Open(Tab(3));
+		TSharedPtr<SWindow> Window = P ? FSlateApplication::Get().FindWidgetWindow(P.ToSharedRef()) : nullptr;
+		if (Window)
+		{
+			Window->Resize(FVector2D(FCString::Atof(*Args[1]), FCString::Atof(*Args[2])));
+		}
+	}
+	else if (Cmd == TEXT("shot") && Args.Num() > 2)
+	{
+		TSharedPtr<SCoDevKitPanel> P = Open(Tab(1));
+		TArray<FColor> Pixels;
+		FIntVector Size;
+		if (P && FSlateApplication::Get().TakeScreenshot(P.ToSharedRef(), Pixels, Size) && Size.X > 0)
+		{
+			for (FColor& C : Pixels) { C.A = 255; }
+			TArray64<uint8> Png;
+			FImageUtils::PNGCompressImageArray(Size.X, Size.Y, TArrayView64<const FColor>(Pixels.GetData(), Pixels.Num()), Png);
+			FFileHelper::SaveArrayToFile(Png, *Args[2]);
+			UE_LOG(LogTemp, Display, TEXT("codev.panel: saved %dx%d to %s"), Size.X, Size.Y, *Args[2]);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("codev.panel: screenshot failed"));
+		}
+	}
+}
+
+static FAutoConsoleCommand GCoDevKitPanelCommand(TEXT("codev.panel"),
+	TEXT("CoDevKit panels: audit | retrofit | select <row> [audit|retrofit] | size <w> <h> [audit|retrofit] | shot <audit|retrofit> <png>"),
+	FConsoleCommandWithArgsDelegate::CreateStatic(&SCoDevKitPanel::ConsoleCommand));
+
 void SCoDevKitPanel::Construct(const FArguments& InArgs)
 {
 	RetrofitFeatures = { MakeShared<FString>(TEXT("weather")), MakeShared<FString>(TEXT("age")) };
 	SelectedRetrofit = RetrofitFeatures[0];
 	bRetrofitMode = InArgs._RetrofitMode;
+	(bRetrofitMode ? LastRetrofit : LastAudit) = SharedThis(this);
 	Summary = bRetrofitMode
 		? LOCTEXT("IntroRetrofit", "Add shared material features to the master materials this level uses. Pick a feature and Preview to see which masters can take it; drive them with the controls below.")
 		: LOCTEXT("Intro", "Audit the open level or validate selected assets against the project budget (Config/CoDevKit/Budget.json). Select a finding with an automatic fix to preview and apply it.");
